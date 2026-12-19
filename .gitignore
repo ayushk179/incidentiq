@@ -6,6 +6,9 @@ coverage.out
 .vscode/*
 !.vscode/settings.json
 
+CLAUDE.md
+docs/
+
 # never commit keys
 id_*
 *.pem
