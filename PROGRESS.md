@@ -3,11 +3,11 @@
 Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 
 ## Phase 0 — Environment setup
-- [ ] Go (latest stable) installed, `go version` works
-- [ ] IDE configured (Go extension / GoLand, gopls, format-on-save)
-- [ ] Tools installed: golangci-lint, goose, delve
-- [ ] Docker + Docker Compose working
-- [ ] GitHub repo created, `go mod init` done, folder skeleton committed
+- [x] Go (latest stable) installed, `go version` works
+- [x] IDE configured (Go extension / GoLand, gopls, format-on-save)
+- [x] Tools installed: golangci-lint, goose, delve
+- [x] Docker + Docker Compose working
+- [x] GitHub repo created, `go mod init` done, folder skeleton committed
 
 ## Phase 1 — Go backend foundation
 - [ ] Config loading from env (fail fast on missing values)
