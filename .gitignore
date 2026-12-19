@@ -5,3 +5,8 @@ coverage.out
 .idea/
 .vscode/*
 !.vscode/settings.json
+
+# never commit keys
+id_*
+*.pem
+*.key
