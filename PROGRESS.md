@@ -36,7 +36,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 ## Phase 3 — Asynchronous investigation engine
 - [x] Worker pool with SKIP LOCKED claiming
 - [x] Lease (job timeout + margin), reaper, fenced completion, retry with backoff — heartbeat deferred, see docs/job-queue.md
-- [ ] Loki client: query_range, pagination, timeouts, backoff
+- [x] Loki client: query_range, pagination (bisection), timeouts, backoff — live-tested against Loki 3.0
 - [ ] Request-ID discovery when none supplied
 - [ ] Concurrent per-service fetch + partial failure handling
 - [ ] Correlation: normalize, sort, dedupe, first-error detection
@@ -72,6 +72,8 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-23 | `Claim` is not on `IncidentRepository`; worker declares its own `Claimer` interface | Service layer never claims; consumer-side interfaces keep fakes small | one big repository interface |
 | 2026-12-23 | No heartbeat in MVP: hard job timeout, lease = timeout + 1m margin | Pipeline is bounded, so a live worker always settles before its lease expires; half the code. Heartbeat and release-on-shutdown deferred (docs/job-queue.md) | heartbeat every lease/3 |
 | 2026-12-23 | Completion fenced by lease token only, not expiry | Expired-but-unclaimed work is still valid; only a new claim makes it stale | also check lease_expires_at |
+| 2026-12-23 | Loki pagination by window bisection, not a timestamp cursor | Live test showed a full Loki page is not the earliest N lines (split slices filled stream by stream); only a non-full page is guaranteed complete | cursor at last timestamp + boundary dedup (original design, loses lines) |
+| 2026-12-23 | Loki client returns partial entries together with an error | Partial logs are still evidence; the fan-out step records the gap | all-or-nothing |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |
