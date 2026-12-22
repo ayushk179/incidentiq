@@ -57,7 +57,11 @@ func run(ctx context.Context) error {
 	slog.Info("database connected")
 
 	sqlDB := stdlib.OpenDBFromPool(pool)
-	defer sqlDB.Close()
+	defer func() {
+		if err := sqlDB.Close(); err != nil {
+			slog.Error("close sql db", "error", err)
+		}
+	}()
 
 	if err := db.RunMigrations(sqlDB); err != nil {
 		return fmt.Errorf("run migrations: %w", err)

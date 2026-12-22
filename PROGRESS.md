@@ -21,9 +21,9 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] HTTP handlers on stdlib ServeMux + structured errors
 - [x] Middleware: request ID, recovery, access log, body limit
 - [x] Graceful shutdown
-- [ ] Unit tests: validation, state transitions
+- [x] Unit tests: validation, state transitions
 - [ ] Integration tests: API + Postgres (testcontainers-go)
-- [ ] `go test ./...`, `go test -race ./...`, `go vet ./...` pass
+- [x] `go test ./...`, `go test -race ./...`, `go vet ./...` pass
 
 ## Phase 2 — Demo microservices and observability
 - [ ] order-service, payment-service, inventory-service
