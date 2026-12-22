@@ -4,13 +4,17 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
+	"time"
 )
 
 // Config holds all runtime configuration loaded from environment variables.
 type Config struct {
-	Addr        string
-	LogLevel    slog.Level
-	DatabaseURL string
+	Addr            string
+	LogLevel        slog.Level
+	DatabaseURL     string
+	AllowedServices []string
+	MaxWindow       time.Duration
 }
 
 // Load reads configuration from the environment. It returns an error if any
@@ -31,6 +35,16 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("config: DATABASE_URL is required")
 	}
 
+	raw := getEnv("ALLOWED_SERVICES", "order-service,payment-service,inventory-service")
+	cfg.AllowedServices = strings.Split(raw, ",")
+
+	rawWindow := getEnv("MAX_WINDOW", "1h")
+	var err error
+	cfg.MaxWindow, err = time.ParseDuration(rawWindow)
+	if err != nil {
+		return nil, fmt.Errorf("config: invalid MAX_WINDOW %q: %w", rawWindow, err)
+	}
+
 	return cfg, nil
 }
 
@@ -40,6 +54,8 @@ func (c *Config) LogValue() slog.Value {
 		slog.String("addr", c.Addr),
 		slog.String("log_level", c.LogLevel.String()),
 		slog.String("database_url", "[redacted]"),
+		slog.Any("allowed_services", c.AllowedServices),
+		slog.Duration("max_window", c.MaxWindow),
 	)
 }
 

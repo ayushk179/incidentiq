@@ -17,7 +17,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] pgxpool connection + `/ready` check
 - [x] Domain model + state transition rules
 - [x] Repository: create, get, list (keyset), retry (conditional update)
-- [ ] Service layer + validation
+- [x] Service layer + validation
 - [ ] HTTP handlers on stdlib ServeMux + structured errors
 - [ ] Middleware: request ID, recovery, access log, body limit
 - [ ] Graceful shutdown

@@ -17,6 +17,8 @@ import (
 	"github.com/ayushk179/incidentiq/internal/config"
 	"github.com/ayushk179/incidentiq/internal/db"
 	"github.com/ayushk179/incidentiq/internal/handler"
+	"github.com/ayushk179/incidentiq/internal/repository"
+	"github.com/ayushk179/incidentiq/internal/service"
 )
 
 func main() {
@@ -60,6 +62,10 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("run migrations: %w", err)
 	}
 	slog.Info("migrations applied")
+
+	repo := repository.NewPostgresIncidentRepo(pool)
+	svc := service.NewIncidentService(repo, cfg)
+	_ = svc // wired into incident handlers in the next step
 
 	mux := http.NewServeMux()
 
