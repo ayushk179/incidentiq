@@ -197,6 +197,45 @@ func (r *PostgresIncidentRepo) Retry(ctx context.Context, id uuid.UUID) (*model.
 	return nil, ErrConflict
 }
 
+// Claim atomically takes the oldest runnable PENDING incident, moves it to
+// IN_PROGRESS under a fresh lease, and returns it. It returns ErrNoWork when
+// nothing is claimable.
+//
+// The row lock lives only for this single statement. While the job runs, the
+// lease (lease_token + lease_expires_at) protects it, not a lock, so no
+// connection is held open during the slow Loki and LLM calls.
+// SKIP LOCKED makes concurrent claimers pass over rows another claimer is
+// locking right now, instead of queueing behind them.
+func (r *PostgresIncidentRepo) Claim(ctx context.Context, owner string, lease time.Duration) (*model.Incident, error) {
+	q := `
+		UPDATE incidents SET
+			status           = 'IN_PROGRESS',
+			lease_token      = $1,
+			lease_owner      = $2,
+			lease_expires_at = now() + $3::interval,
+			attempt_count    = attempt_count + 1,
+			updated_at       = now()
+		WHERE id = (
+			SELECT id FROM incidents
+			WHERE status = 'PENDING' AND next_run_at <= now()
+			ORDER BY next_run_at
+			FOR UPDATE SKIP LOCKED
+			LIMIT 1
+		)
+		RETURNING ` + incidentCols
+
+	// pgx encodes time.Duration as a Postgres interval.
+	row := r.pool.QueryRow(ctx, q, toPgtypeUUID(uuid.New()), owner, lease)
+	inc, err := scanIncident(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNoWork
+	}
+	if err != nil {
+		return nil, fmt.Errorf("repository: claim incident: %w", err)
+	}
+	return inc, nil
+}
+
 // scannable is satisfied by both pgx.Row and pgx.Rows.
 type scannable interface {
 	Scan(dest ...any) error

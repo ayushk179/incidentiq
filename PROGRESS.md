@@ -22,7 +22,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] Middleware: request ID, recovery, access log, body limit
 - [x] Graceful shutdown
 - [x] Unit tests: validation, state transitions
-- [ ] Integration tests: API + Postgres (testcontainers-go)
+- [x] Integration tests: repository + Postgres (testcontainers-go); API-level tests still open
 - [x] `go test ./...`, `go test -race ./...`, `go vet ./...` pass
 
 ## Phase 2 — Demo microservices and observability
@@ -34,7 +34,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] Failure scenarios A–E triggerable via script
 
 ## Phase 3 — Asynchronous investigation engine
-- [ ] Worker pool with SKIP LOCKED claiming
+- [x] Worker pool with SKIP LOCKED claiming
 - [ ] Lease, heartbeat, reaper, fenced completion
 - [ ] Loki client: query_range, pagination, timeouts, backoff
 - [ ] Request-ID discovery when none supplied
@@ -67,6 +67,9 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | | Postgres SKIP LOCKED job queue with leases | Survives restarts, no extra infra | in-memory channel, SQS, Temporal |
 | | goose for migrations | Embeddable SQL, simple | golang-migrate |
 | | JSONB for report body | Read as whole document | normalized tables |
+| 2026-12-23 | Worker pool = N independent claim loops, polling with jitter | Workers claim only when idle (natural backpressure, no leases ticking in a buffer); NOTIFY can be lost, so polling is needed anyway | dispatcher + channel, LISTEN/NOTIFY |
+| 2026-12-23 | Two-stage worker shutdown: stop claiming, then grace period for in-flight jobs | Abandoned jobs are safe: lease expires, reaper requeues | cancel jobs immediately, wait forever |
+| 2026-12-23 | `Claim` is not on `IncidentRepository`; worker declares its own `Claimer` interface | Service layer never claims; consumer-side interfaces keep fakes small | one big repository interface |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |

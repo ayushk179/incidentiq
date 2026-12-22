@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/ayushk179/incidentiq/internal/middleware"
 	"github.com/ayushk179/incidentiq/internal/repository"
 	"github.com/ayushk179/incidentiq/internal/service"
+	"github.com/ayushk179/incidentiq/internal/worker"
 )
 
 func main() {
@@ -93,23 +95,62 @@ func run(ctx context.Context) error {
 		),
 	}
 
+	workers := worker.NewPool(repo, worker.LogProcessor{Logger: logger}, worker.Config{
+		Concurrency:   cfg.WorkerConcurrency,
+		PollInterval:  cfg.WorkerPollInterval,
+		LeaseDuration: cfg.WorkerLeaseDuration,
+		ShutdownGrace: cfg.WorkerShutdownGrace,
+		Owner:         leaseOwner(),
+	}, logger)
+
+	// serverErr carries a fatal HTTP server error (e.g. port already in use)
+	// back to run(), so the process exits instead of idling without a server.
+	serverErr := make(chan error, 1)
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			slog.Error("server error", "error", err)
+			serverErr <- fmt.Errorf("http server: %w", err)
 		}
 	}()
-
 	slog.Info("server started", "addr", cfg.Addr)
 
-	<-ctx.Done()
-	slog.Info("shutting down")
+	// The pool gets its own cancellable context so it can also be stopped
+	// when the server fails, not only on a signal.
+	workerCtx, stopWorkers := context.WithCancel(ctx)
+	defer stopWorkers()
+	workersDone := make(chan struct{})
+	go func() {
+		defer close(workersDone)
+		workers.Run(workerCtx)
+	}()
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("server shutdown: %w", err)
+	var runErr error
+	select {
+	case <-ctx.Done():
+		slog.Info("shutting down")
+	case runErr = <-serverErr:
+		slog.Error("shutting down after server error", "error", runErr)
 	}
 
-	return nil
+	// Stop intake first (no new incidents), then drain the workers.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		runErr = errors.Join(runErr, fmt.Errorf("server shutdown: %w", err))
+	}
+
+	stopWorkers()
+	<-workersDone // bounded by WORKER_SHUTDOWN_GRACE
+
+	return runErr
+}
+
+// leaseOwner identifies this process in lease_owner: the hostname for humans
+// (in Docker it is the container ID), plus a random suffix so two processes
+// on one host are still distinguishable.
+func leaseOwner() string {
+	host, err := os.Hostname()
+	if err != nil {
+		host = "unknown"
+	}
+	return host + "-" + uuid.NewString()[:8]
 }
