@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -404,4 +405,258 @@ func TestClaim(t *testing.T) {
 			}
 		}
 	})
+}
+
+// --- settlement: Complete, Fail, ReapExpired ---
+
+func stubReport() *model.InvestigationReport {
+	return &model.InvestigationReport{
+		Verdict:          model.VerdictInsufficientEvidence,
+		Summary:          "test",
+		AffectedServices: []string{"payment-service"},
+		Report:           json.RawMessage(`{"k": "v"}`),
+		LogCoverage:      json.RawMessage(`{}`),
+		DurationMS:       1234,
+		LLMProvider:      "none",
+		LLMModel:         "none",
+	}
+}
+
+// claimOne creates an incident and claims it, returning the claimed row.
+func claimOne(t *testing.T, repo *repository.PostgresIncidentRepo, owner string) *model.Incident {
+	t.Helper()
+	mustCreate(t, repo, newIncident("job"))
+	inc, err := repo.Claim(context.Background(), owner, time.Minute)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	return inc
+}
+
+func expireLease(t *testing.T, id uuid.UUID) {
+	t.Helper()
+	if _, err := testPool.Exec(context.Background(),
+		"UPDATE incidents SET lease_expires_at = now() - interval '1 second' WHERE id = $1", id); err != nil {
+		t.Fatalf("expire lease: %v", err)
+	}
+}
+
+func reportCount(t *testing.T, id uuid.UUID) int {
+	t.Helper()
+	var n int
+	if err := testPool.QueryRow(context.Background(),
+		"SELECT count(*) FROM investigation_reports WHERE incident_id = $1", id).Scan(&n); err != nil {
+		t.Fatalf("count reports: %v", err)
+	}
+	return n
+}
+
+func TestComplete(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("current token completes and stores the report", func(t *testing.T) {
+		repo := newRepo(t)
+		inc := claimOne(t, repo, "w1")
+		if _, err := testPool.Exec(ctx, "UPDATE incidents SET retry_count = 1 WHERE id = $1", inc.ID); err != nil {
+			t.Fatal(err)
+		}
+
+		rep := stubReport()
+		if err := repo.Complete(ctx, inc.ID, *inc.LeaseToken, rep); err != nil {
+			t.Fatalf("complete: %v", err)
+		}
+		if rep.RunNumber != 2 || rep.IncidentID != inc.ID || rep.ID == uuid.Nil || rep.CreatedAt.IsZero() {
+			t.Errorf("report fields not filled: %+v", rep)
+		}
+
+		got, _ := repo.Get(ctx, inc.ID)
+		if got.Status != model.StatusCompleted || got.LeaseToken != nil || got.LeaseExpiresAt != nil {
+			t.Errorf("incident after complete: status=%s token=%v expires=%v", got.Status, got.LeaseToken, got.LeaseExpiresAt)
+		}
+
+		var verdict, report string
+		var duration int
+		if err := testPool.QueryRow(ctx,
+			"SELECT verdict, report::text, duration_ms FROM investigation_reports WHERE incident_id = $1",
+			inc.ID).Scan(&verdict, &report, &duration); err != nil {
+			t.Fatalf("read report: %v", err)
+		}
+		if verdict != "INSUFFICIENT_EVIDENCE" || report != `{"k": "v"}` || duration != 1234 {
+			t.Errorf("stored report: verdict=%s report=%s duration=%d", verdict, report, duration)
+		}
+	})
+
+	t.Run("stale token is rejected and writes nothing", func(t *testing.T) {
+		repo := newRepo(t)
+		inc := claimOne(t, repo, "w1")
+
+		err := repo.Complete(ctx, inc.ID, uuid.New(), stubReport())
+		if !errors.Is(err, repository.ErrLeaseLost) {
+			t.Fatalf("err = %v, want ErrLeaseLost", err)
+		}
+		if n := reportCount(t, inc.ID); n != 0 {
+			t.Errorf("reports = %d, want 0 (transaction must roll back)", n)
+		}
+		got, _ := repo.Get(ctx, inc.ID)
+		if got.Status != model.StatusInProgress {
+			t.Errorf("status = %s, want IN_PROGRESS (untouched)", got.Status)
+		}
+	})
+
+	t.Run("expired but not re-claimed lease still completes", func(t *testing.T) {
+		repo := newRepo(t)
+		inc := claimOne(t, repo, "w1")
+		expireLease(t, inc.ID)
+
+		if err := repo.Complete(ctx, inc.ID, *inc.LeaseToken, stubReport()); err != nil {
+			t.Fatalf("complete: %v (the token is the fence, not the clock)", err)
+		}
+	})
+}
+
+func TestFail(t *testing.T) {
+	ctx := context.Background()
+	const maxAttempts = 3
+
+	tests := []struct {
+		name       string
+		attempts   int // attempt_count at the time of failure
+		wantStatus model.Status
+	}{
+		{name: "attempts left: requeued with backoff", attempts: 1, wantStatus: model.StatusPending},
+		{name: "out of attempts: FAILED", attempts: maxAttempts, wantStatus: model.StatusFailed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newRepo(t)
+			inc := claimOne(t, repo, "w1")
+			if _, err := testPool.Exec(ctx, "UPDATE incidents SET attempt_count = $1 WHERE id = $2", tt.attempts, inc.ID); err != nil {
+				t.Fatal(err)
+			}
+
+			before := time.Now()
+			status, err := repo.Fail(ctx, inc.ID, *inc.LeaseToken, "loki down", maxAttempts, 40*time.Second)
+			if err != nil {
+				t.Fatalf("fail: %v", err)
+			}
+			if status != tt.wantStatus {
+				t.Errorf("status = %s, want %s", status, tt.wantStatus)
+			}
+
+			got, _ := repo.Get(ctx, inc.ID)
+			if got.LastError == nil || *got.LastError != "loki down" || got.LeaseToken != nil {
+				t.Errorf("lastError=%v token=%v", got.LastError, got.LeaseToken)
+			}
+			if d := got.NextRunAt.Sub(before); d < 35*time.Second || d > 45*time.Second {
+				t.Errorf("next_run_at is %v from now, want about 40s", d)
+			}
+			// A requeued job must not be claimable before its backoff.
+			if _, err := repo.Claim(ctx, "w2", time.Minute); !errors.Is(err, repository.ErrNoWork) {
+				t.Errorf("claim during backoff: err = %v, want ErrNoWork", err)
+			}
+		})
+	}
+
+	t.Run("stale token is rejected", func(t *testing.T) {
+		repo := newRepo(t)
+		inc := claimOne(t, repo, "w1")
+		if _, err := repo.Fail(ctx, inc.ID, uuid.New(), "x", maxAttempts, time.Second); !errors.Is(err, repository.ErrLeaseLost) {
+			t.Fatalf("err = %v, want ErrLeaseLost", err)
+		}
+	})
+}
+
+func TestReapExpired(t *testing.T) {
+	ctx := context.Background()
+	repo := newRepo(t)
+	const maxAttempts = 3
+
+	live := claimOne(t, repo, "w-live")
+	expired := claimOne(t, repo, "w-dead")
+	expireLease(t, expired.ID)
+	exhausted := claimOne(t, repo, "w-dead")
+	expireLease(t, exhausted.ID)
+	if _, err := testPool.Exec(ctx, "UPDATE incidents SET attempt_count = $1 WHERE id = $2", maxAttempts, exhausted.ID); err != nil {
+		t.Fatal(err)
+	}
+	pending := newIncident("pending")
+	mustCreate(t, repo, pending)
+
+	reaped, err := repo.ReapExpired(ctx, maxAttempts, 100)
+	if err != nil {
+		t.Fatalf("reap: %v", err)
+	}
+	got := make(map[uuid.UUID]repository.ReapedIncident)
+	for _, r := range reaped {
+		got[r.ID] = r
+	}
+	if len(got) != 2 {
+		t.Fatalf("reaped %d rows, want 2: %+v", len(got), reaped)
+	}
+	if r := got[expired.ID]; r.Status != model.StatusPending || r.LeaseOwner != "w-dead" {
+		t.Errorf("expired: %+v, want PENDING lost by w-dead", r)
+	}
+	if r := got[exhausted.ID]; r.Status != model.StatusFailed {
+		t.Errorf("exhausted: %+v, want FAILED", r)
+	}
+
+	if inc, _ := repo.Get(ctx, live.ID); inc.Status != model.StatusInProgress {
+		t.Errorf("live lease: status = %s, want IN_PROGRESS", inc.Status)
+	}
+	if inc, _ := repo.Get(ctx, expired.ID); inc.LeaseToken != nil || inc.LastError == nil {
+		t.Errorf("requeued: token=%v lastError=%v, want cleared token and an error message", inc.LeaseToken, inc.LastError)
+	}
+
+	// Batch limit is honoured.
+	for range 3 {
+		expireLease(t, claimOne(t, repo, "w").ID)
+	}
+	if reaped, err := repo.ReapExpired(ctx, maxAttempts, 2); err != nil || len(reaped) != 2 {
+		t.Errorf("limited reap: %d rows, err %v; want 2", len(reaped), err)
+	}
+}
+
+// TestFencingStory is the whole reason for lease tokens, end to end:
+// worker A stalls, its lease expires, the reaper requeues the job, worker B
+// claims it, then A wakes up. A's late write must be rejected, B's accepted,
+// and exactly one report must exist.
+func TestFencingStory(t *testing.T) {
+	ctx := context.Background()
+	repo := newRepo(t)
+
+	mustCreate(t, repo, newIncident("contested"))
+	a, err := repo.Claim(ctx, "worker-A", time.Minute)
+	if err != nil {
+		t.Fatalf("A claim: %v", err)
+	}
+
+	// A stalls past its lease; the reaper requeues the job.
+	expireLease(t, a.ID)
+	if reaped, err := repo.ReapExpired(ctx, 3, 100); err != nil || len(reaped) != 1 {
+		t.Fatalf("reap: %v, %v", reaped, err)
+	}
+
+	b, err := repo.Claim(ctx, "worker-B", time.Minute)
+	if err != nil || b.ID != a.ID {
+		t.Fatalf("B claim: %v (id %v)", err, b)
+	}
+	if *b.LeaseToken == *a.LeaseToken || b.AttemptCount != 2 {
+		t.Fatalf("B must get a new token and attempt 2, got token-equal=%v attempt=%d",
+			*b.LeaseToken == *a.LeaseToken, b.AttemptCount)
+	}
+
+	// A wakes up and tries to write its stale result.
+	if err := repo.Complete(ctx, a.ID, *a.LeaseToken, stubReport()); !errors.Is(err, repository.ErrLeaseLost) {
+		t.Fatalf("A complete: err = %v, want ErrLeaseLost", err)
+	}
+	if _, err := repo.Fail(ctx, a.ID, *a.LeaseToken, "late", 3, time.Second); !errors.Is(err, repository.ErrLeaseLost) {
+		t.Fatalf("A fail: err = %v, want ErrLeaseLost", err)
+	}
+
+	if err := repo.Complete(ctx, b.ID, *b.LeaseToken, stubReport()); err != nil {
+		t.Fatalf("B complete: %v", err)
+	}
+	if n := reportCount(t, a.ID); n != 1 {
+		t.Errorf("reports = %d, want exactly 1", n)
+	}
 }

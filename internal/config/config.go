@@ -20,8 +20,10 @@ type Config struct {
 	// Worker pool (investigation engine).
 	WorkerConcurrency   int
 	WorkerPollInterval  time.Duration
-	WorkerLeaseDuration time.Duration
+	WorkerJobTimeout    time.Duration // lease = job timeout + worker.LeaseMargin
+	WorkerMaxAttempts   int
 	WorkerShutdownGrace time.Duration
+	ReaperInterval      time.Duration
 }
 
 // Load reads configuration from the environment. It returns an error if any
@@ -52,10 +54,20 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("config: invalid MAX_WINDOW %q: %w", rawWindow, err)
 	}
 
-	rawConc := getEnv("WORKER_CONCURRENCY", "4")
-	cfg.WorkerConcurrency, err = strconv.Atoi(rawConc)
-	if err != nil || cfg.WorkerConcurrency < 1 {
-		return nil, fmt.Errorf("config: WORKER_CONCURRENCY must be a positive integer, got %q", rawConc)
+	ints := []struct {
+		key, def string
+		dst      *int
+	}{
+		{"WORKER_CONCURRENCY", "4", &cfg.WorkerConcurrency},
+		{"WORKER_MAX_ATTEMPTS", "3", &cfg.WorkerMaxAttempts},
+	}
+	for _, n := range ints {
+		raw := getEnv(n.key, n.def)
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 1 {
+			return nil, fmt.Errorf("config: %s must be a positive integer, got %q", n.key, raw)
+		}
+		*n.dst = v
 	}
 
 	durations := []struct {
@@ -63,8 +75,9 @@ func Load() (*Config, error) {
 		dst      *time.Duration
 	}{
 		{"WORKER_POLL_INTERVAL", "1s", &cfg.WorkerPollInterval},
-		{"WORKER_LEASE_DURATION", "2m", &cfg.WorkerLeaseDuration},
+		{"WORKER_JOB_TIMEOUT", "3m", &cfg.WorkerJobTimeout},
 		{"WORKER_SHUTDOWN_GRACE", "20s", &cfg.WorkerShutdownGrace},
+		{"REAPER_INTERVAL", "30s", &cfg.ReaperInterval},
 	}
 	for _, d := range durations {
 		raw := getEnv(d.key, d.def)
@@ -85,11 +98,14 @@ func (c *Config) LogValue() slog.Value {
 		slog.String("log_level", c.LogLevel.String()),
 		slog.String("database_url", "[redacted]"),
 		slog.Any("allowed_services", c.AllowedServices),
-		slog.Duration("max_window", c.MaxWindow),
+		// Durations as strings: the JSON handler would print raw nanoseconds.
+		slog.String("max_window", c.MaxWindow.String()),
 		slog.Int("worker_concurrency", c.WorkerConcurrency),
-		slog.Duration("worker_poll_interval", c.WorkerPollInterval),
-		slog.Duration("worker_lease_duration", c.WorkerLeaseDuration),
-		slog.Duration("worker_shutdown_grace", c.WorkerShutdownGrace),
+		slog.String("worker_poll_interval", c.WorkerPollInterval.String()),
+		slog.String("worker_job_timeout", c.WorkerJobTimeout.String()),
+		slog.Int("worker_max_attempts", c.WorkerMaxAttempts),
+		slog.String("worker_shutdown_grace", c.WorkerShutdownGrace.String()),
+		slog.String("reaper_interval", c.ReaperInterval.String()),
 	)
 }
 

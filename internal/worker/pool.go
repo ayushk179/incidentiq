@@ -1,5 +1,7 @@
 // Package worker runs the asynchronous investigation engine: a fixed pool of
-// goroutines that each claim incidents from Postgres and process them.
+// goroutines that claim incidents from Postgres, process them under a lease,
+// and settle the outcome with fenced writes; plus a reaper that recovers jobs
+// whose worker died. Design and reasoning: docs/job-queue.md.
 package worker
 
 import (
@@ -11,29 +13,49 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/ayushk179/incidentiq/internal/model"
 	"github.com/ayushk179/incidentiq/internal/repository"
 )
 
-// Claimer takes one runnable incident under a lease, or returns
-// repository.ErrNoWork. It is declared here, by its consumer, and not in the
-// repository package: the worker needs only this one method, and tests can
-// fake it in a few lines. *repository.PostgresIncidentRepo satisfies it.
-type Claimer interface {
+const (
+	// LeaseMargin is added to the job timeout to get the lease duration.
+	// Because a job is cancelled at JobTimeout, a live worker always settles
+	// (or gives up) before its lease expires, so no heartbeat is needed.
+	LeaseMargin = time.Minute
+
+	// settleTimeout bounds the Complete/Fail write after a job ends.
+	settleTimeout = 10 * time.Second
+
+	backoffBase = 10 * time.Second
+	backoffMax  = 5 * time.Minute
+)
+
+// JobStore is the persistence the pool needs. It is declared here, by its
+// consumer, not in the repository package: tests fake it in a few lines.
+// *repository.PostgresIncidentRepo satisfies it.
+type JobStore interface {
+	// Claim returns one runnable incident under a new lease, or repository.ErrNoWork.
 	Claim(ctx context.Context, owner string, lease time.Duration) (*model.Incident, error)
+	// Complete and Fail are fenced by the lease token and return
+	// repository.ErrLeaseLost when it is no longer current.
+	Complete(ctx context.Context, id, leaseToken uuid.UUID, rep *model.InvestigationReport) error
+	Fail(ctx context.Context, id, leaseToken uuid.UUID, errMsg string, maxAttempts int, backoff time.Duration) (model.Status, error)
 }
 
 // Processor does the actual investigation for one claimed incident.
-// ctx is cancelled if the pool's shutdown grace period runs out.
+// ctx is cancelled at the job timeout or when the shutdown grace runs out.
 type Processor interface {
-	Process(ctx context.Context, inc *model.Incident) error
+	Process(ctx context.Context, inc *model.Incident) (*model.InvestigationReport, error)
 }
 
 // Config controls the pool's behaviour.
 type Config struct {
 	Concurrency   int           // number of worker goroutines
 	PollInterval  time.Duration // wait after finding no work (jittered ±25%)
-	LeaseDuration time.Duration // lease requested on each claim
+	JobTimeout    time.Duration // hard limit per attempt; lease = JobTimeout + LeaseMargin
+	MaxAttempts   int           // attempts before an incident becomes FAILED
 	ShutdownGrace time.Duration // how long in-flight jobs may run after shutdown starts
 	Owner         string        // written to lease_owner, identifies this process
 }
@@ -45,14 +67,21 @@ type Config struct {
 // than workers can start, and those jobs would sit in the buffer while their
 // leases expire. Independent loops give backpressure for free.
 type Pool struct {
-	claimer   Claimer
+	store     JobStore
 	processor Processor
 	cfg       Config
+	lease     time.Duration
 	logger    *slog.Logger
 }
 
-func NewPool(c Claimer, p Processor, cfg Config, logger *slog.Logger) *Pool {
-	return &Pool{claimer: c, processor: p, cfg: cfg, logger: logger.With("component", "worker")}
+func NewPool(store JobStore, p Processor, cfg Config, logger *slog.Logger) *Pool {
+	return &Pool{
+		store:     store,
+		processor: p,
+		cfg:       cfg,
+		lease:     cfg.JobTimeout + LeaseMargin,
+		logger:    logger.With("component", "worker"),
+	}
 }
 
 // Run starts the workers and blocks until all of them have exited.
@@ -61,7 +90,7 @@ func NewPool(c Claimer, p Processor, cfg Config, logger *slog.Logger) *Pool {
 //  1. When ctx is cancelled, workers stop claiming new incidents.
 //  2. In-flight jobs keep running on a separate context, which is cancelled
 //     ShutdownGrace later. A job abandoned that way is not lost: its lease
-//     expires and the reaper (next step) makes it PENDING again.
+//     expires and the reaper makes it PENDING again.
 func (p *Pool) Run(ctx context.Context) {
 	// jobCtx keeps ctx's values but not its cancellation (WithoutCancel), so
 	// stopping claims does not instantly kill a half-done investigation.
@@ -73,7 +102,8 @@ func (p *Pool) Run(ctx context.Context) {
 	go p.enforceGrace(ctx, workersDone, cancelJobs)
 
 	p.logger.Info("worker pool started",
-		"concurrency", p.cfg.Concurrency, "owner", p.cfg.Owner)
+		"concurrency", p.cfg.Concurrency, "owner", p.cfg.Owner,
+		"job_timeout", p.cfg.JobTimeout.String(), "lease", p.lease.String())
 
 	var wg sync.WaitGroup
 	for i := range p.cfg.Concurrency {
@@ -100,7 +130,7 @@ func (p *Pool) enforceGrace(ctx context.Context, workersDone <-chan struct{}, ca
 	select {
 	case <-t.C:
 		p.logger.Warn("shutdown grace expired, cancelling in-flight investigations",
-			"grace", p.cfg.ShutdownGrace)
+			"grace", p.cfg.ShutdownGrace.String())
 		cancelJobs()
 	case <-workersDone:
 	}
@@ -112,7 +142,7 @@ func (p *Pool) loop(ctx, jobCtx context.Context, id int) {
 	log := p.logger.With("worker_id", id)
 
 	for ctx.Err() == nil {
-		inc, err := p.claimer.Claim(ctx, p.cfg.Owner, p.cfg.LeaseDuration)
+		inc, err := p.store.Claim(ctx, p.cfg.Owner, p.lease)
 		switch {
 		case err == nil:
 			p.process(jobCtx, log, inc)
@@ -121,8 +151,7 @@ func (p *Pool) loop(ctx, jobCtx context.Context, id int) {
 			// Normal idle case; fall through to the wait.
 		case ctx.Err() != nil:
 			// The claim failed because we are shutting down. If it had
-			// actually committed, the row's lease will expire and the
-			// reaper will requeue it.
+			// actually committed, the lease expires and the reaper requeues it.
 			return
 		default:
 			// Postgres unavailable, etc. Do not crash; back off and retry.
@@ -135,29 +164,100 @@ func (p *Pool) loop(ctx, jobCtx context.Context, id int) {
 	}
 }
 
-// process runs the processor for one incident. A panic inside the processor
-// is recovered and logged so that one bad incident cannot kill the whole
-// process: an unrecovered panic in any goroutine terminates the program.
-func (p *Pool) process(ctx context.Context, log *slog.Logger, inc *model.Incident) {
+// process runs one attempt and settles its outcome:
+//
+//	success              -> Complete (fenced; report saved in the same tx)
+//	shutdown grace hit   -> nothing: the lease expires, the reaper requeues
+//	any other error      -> Fail (fenced; retry with backoff, or FAILED)
+//	ErrLeaseLost on write-> nothing: someone else owns the job now
+func (p *Pool) process(jobCtx context.Context, log *slog.Logger, inc *model.Incident) {
 	log = log.With("incident_id", inc.ID, "attempt", inc.AttemptCount)
-	start := time.Now()
-
-	err := func() (err error) {
-		defer func() {
-			if r := recover(); r != nil {
-				err = fmt.Errorf("processor panic: %v", r)
-			}
-		}()
-		return p.processor.Process(ctx, inc)
-	}()
-
-	if err != nil {
-		// Recording the failure on the row needs fenced completion (next
-		// step). Until then the lease expiry handles it.
-		log.Error("investigation failed", "error", err, "duration_ms", time.Since(start).Milliseconds())
+	if inc.LeaseToken == nil {
+		// Claim always sets a token; this guards against a broken store.
+		log.Error("claimed incident has no lease token; skipping")
 		return
 	}
-	log.Info("investigation finished", "duration_ms", time.Since(start).Milliseconds())
+	token := *inc.LeaseToken
+
+	start := time.Now()
+	rep, err := p.runAttempt(jobCtx, inc)
+	elapsed := time.Since(start)
+	log = log.With("duration_ms", elapsed.Milliseconds())
+
+	if err != nil && jobCtx.Err() != nil {
+		// Cancelled by shutdown, not by the job timeout. Shutdown is not the
+		// job's fault, so do not record a failure.
+		log.Warn("investigation abandoned at shutdown; lease will expire and the reaper will requeue it")
+		return
+	}
+
+	// Settle with a fresh context: the attempt's context may already be
+	// cancelled (that may be why it failed), and recording the outcome must
+	// not depend on it. WithoutCancel keeps values (e.g. trace IDs).
+	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(jobCtx), settleTimeout)
+	defer cancel()
+
+	if err == nil {
+		rep.DurationMS = int(elapsed.Milliseconds())
+		switch err := p.store.Complete(settleCtx, inc.ID, token, rep); {
+		case errors.Is(err, repository.ErrLeaseLost):
+			log.Warn("investigation finished but lease was lost; result discarded")
+		case err != nil:
+			// The lease will expire and the job will be retried.
+			log.Error("saving investigation result failed", "error", err)
+		default:
+			log.Info("investigation completed", "verdict", rep.Verdict)
+		}
+		return
+	}
+
+	backoff := retryBackoff(inc.AttemptCount)
+	status, ferr := p.store.Fail(settleCtx, inc.ID, token, err.Error(), p.cfg.MaxAttempts, backoff)
+	switch {
+	case errors.Is(ferr, repository.ErrLeaseLost):
+		log.Warn("investigation failed and lease was lost", "error", err)
+	case ferr != nil:
+		log.Error("recording failure failed", "error", err, "record_error", ferr)
+	case status == model.StatusFailed:
+		log.Error("investigation failed permanently", "error", err, "max_attempts", p.cfg.MaxAttempts)
+	default:
+		log.Warn("investigation failed; will retry", "error", err, "retry_in", backoff.String())
+	}
+}
+
+// runAttempt calls the processor under the job timeout. A panic is turned
+// into an error: an unrecovered panic in any goroutine kills the process.
+func (p *Pool) runAttempt(jobCtx context.Context, inc *model.Incident) (rep *model.InvestigationReport, err error) {
+	ctx, cancel := context.WithTimeout(jobCtx, p.cfg.JobTimeout)
+	defer cancel()
+
+	defer func() {
+		if r := recover(); r != nil {
+			rep, err = nil, fmt.Errorf("processor panic: %v", r)
+		}
+	}()
+
+	rep, err = p.processor.Process(ctx, inc)
+	if err == nil && rep == nil {
+		err = errors.New("processor returned no report")
+	}
+	return rep, err
+}
+
+// retryBackoff is exponential in the attempt number, capped:
+// attempt 1 -> 10s, 2 -> 20s, 3 -> 40s, ... up to backoffMax.
+func retryBackoff(attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	d := backoffBase
+	for i := 1; i < attempt; i++ {
+		d *= 2
+		if d >= backoffMax {
+			return backoffMax
+		}
+	}
+	return d
 }
 
 // sleep waits for d or until ctx is done. It reports whether the full
@@ -176,25 +276,9 @@ func sleep(ctx context.Context, d time.Duration) bool {
 // jitter spreads d by ±25% so that N idle workers (and N replicas) do not
 // poll Postgres in lockstep.
 func jitter(d time.Duration) time.Duration {
-	if d <= 0 {
-		return d
-	}
 	spread := d / 2 // total width of the ±25% band
 	if spread <= 0 {
 		return d
 	}
 	return d - spread/2 + rand.N(spread)
-}
-
-// LogProcessor is a placeholder Processor for this step: it only logs.
-// It is replaced by the real investigation pipeline later in Phase 3.
-type LogProcessor struct {
-	Logger *slog.Logger
-}
-
-func (lp LogProcessor) Process(_ context.Context, inc *model.Incident) error {
-	lp.Logger.Info("processing incident (stub)",
-		"incident_id", inc.ID, "services", inc.Services,
-		"window_start", inc.WindowStart, "window_end", inc.WindowEnd)
-	return nil
 }

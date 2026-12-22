@@ -35,7 +35,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 
 ## Phase 3 — Asynchronous investigation engine
 - [x] Worker pool with SKIP LOCKED claiming
-- [ ] Lease, heartbeat, reaper, fenced completion
+- [x] Lease (job timeout + margin), reaper, fenced completion, retry with backoff — heartbeat deferred, see docs/job-queue.md
 - [ ] Loki client: query_range, pagination, timeouts, backoff
 - [ ] Request-ID discovery when none supplied
 - [ ] Concurrent per-service fetch + partial failure handling
@@ -70,6 +70,8 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-23 | Worker pool = N independent claim loops, polling with jitter | Workers claim only when idle (natural backpressure, no leases ticking in a buffer); NOTIFY can be lost, so polling is needed anyway | dispatcher + channel, LISTEN/NOTIFY |
 | 2026-12-23 | Two-stage worker shutdown: stop claiming, then grace period for in-flight jobs | Abandoned jobs are safe: lease expires, reaper requeues | cancel jobs immediately, wait forever |
 | 2026-12-23 | `Claim` is not on `IncidentRepository`; worker declares its own `Claimer` interface | Service layer never claims; consumer-side interfaces keep fakes small | one big repository interface |
+| 2026-12-23 | No heartbeat in MVP: hard job timeout, lease = timeout + 1m margin | Pipeline is bounded, so a live worker always settles before its lease expires; half the code. Heartbeat and release-on-shutdown deferred (docs/job-queue.md) | heartbeat every lease/3 |
+| 2026-12-23 | Completion fenced by lease token only, not expiry | Expired-but-unclaimed work is still valid; only a new claim makes it stale | also check lease_expires_at |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |

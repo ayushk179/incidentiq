@@ -236,6 +236,160 @@ func (r *PostgresIncidentRepo) Claim(ctx context.Context, owner string, lease ti
 	return inc, nil
 }
 
+// Complete marks a claimed incident COMPLETED and stores its report, in one
+// transaction. The update is fenced by leaseToken: if the token is no longer
+// current, nothing is written and ErrLeaseLost is returned.
+//
+// The fenced UPDATE runs first so that a worker that lost its lease never
+// inserts a report. lease_expires_at is deliberately not checked: if the
+// lease expired but nobody re-claimed the job, the result is still valid.
+// rep.ID, IncidentID, RunNumber and CreatedAt are filled in on success.
+func (r *PostgresIncidentRepo) Complete(ctx context.Context, id, leaseToken uuid.UUID, rep *model.InvestigationReport) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("repository: complete: begin: %w", err)
+	}
+	// Rollback after Commit is a no-op, so deferring it is the standard way
+	// to guarantee cleanup on every early return (like try/finally in Java).
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var retryCount int
+	err = tx.QueryRow(ctx, `
+		UPDATE incidents SET
+			status           = 'COMPLETED',
+			lease_token      = NULL,
+			lease_owner      = NULL,
+			lease_expires_at = NULL,
+			last_error       = NULL,
+			updated_at       = now()
+		WHERE id = $1 AND lease_token = $2 AND status = 'IN_PROGRESS'
+		RETURNING retry_count`,
+		toPgtypeUUID(id), toPgtypeUUID(leaseToken),
+	).Scan(&retryCount)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrLeaseLost
+	}
+	if err != nil {
+		return fmt.Errorf("repository: complete: fenced update: %w", err)
+	}
+
+	if rep.ID == uuid.Nil {
+		rep.ID = uuid.New()
+	}
+	rep.IncidentID = id
+	rep.RunNumber = retryCount + 1
+
+	err = tx.QueryRow(ctx, `
+		INSERT INTO investigation_reports (
+			id, incident_id, run_number, verdict, summary, affected_services,
+			report, log_coverage, duration_ms, llm_provider, llm_model,
+			prompt_tokens, completion_tokens
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		RETURNING created_at`,
+		toPgtypeUUID(rep.ID), toPgtypeUUID(id), rep.RunNumber, string(rep.Verdict),
+		rep.Summary, rep.AffectedServices, rep.Report, rep.LogCoverage,
+		rep.DurationMS, rep.LLMProvider, rep.LLMModel,
+		rep.PromptTokens, rep.CompletionTokens,
+	).Scan(&rep.CreatedAt)
+	if err != nil {
+		return fmt.Errorf("repository: complete: insert report: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("repository: complete: commit: %w", err)
+	}
+	return nil
+}
+
+// Fail records a failed attempt, fenced by leaseToken. If attempt_count is
+// below maxAttempts the incident goes back to PENDING and becomes runnable
+// after backoff; otherwise it becomes FAILED. Returns the new status, or
+// ErrLeaseLost.
+func (r *PostgresIncidentRepo) Fail(ctx context.Context, id, leaseToken uuid.UUID, errMsg string, maxAttempts int, backoff time.Duration) (model.Status, error) {
+	var status string
+	err := r.pool.QueryRow(ctx, `
+		UPDATE incidents SET
+			status           = CASE WHEN attempt_count >= $3 THEN 'FAILED' ELSE 'PENDING' END,
+			next_run_at      = now() + $4::interval,
+			last_error       = $5,
+			lease_token      = NULL,
+			lease_owner      = NULL,
+			lease_expires_at = NULL,
+			updated_at       = now()
+		WHERE id = $1 AND lease_token = $2 AND status = 'IN_PROGRESS'
+		RETURNING status`,
+		toPgtypeUUID(id), toPgtypeUUID(leaseToken), maxAttempts, backoff, errMsg,
+	).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrLeaseLost
+	}
+	if err != nil {
+		return "", fmt.Errorf("repository: fail incident: %w", err)
+	}
+	return model.Status(status), nil
+}
+
+// ReapedIncident is one row the reaper moved out of IN_PROGRESS.
+type ReapedIncident struct {
+	ID         uuid.UUID
+	Status     model.Status // PENDING (requeued) or FAILED (out of attempts)
+	LeaseOwner string       // the worker that lost it, for logs
+}
+
+// ReapExpired requeues up to limit IN_PROGRESS incidents whose lease has
+// expired, or fails them if they are out of attempts.
+//
+// Safe to run concurrently from several replicas: SKIP LOCKED keeps reapers
+// off each other's rows, and a row completed in the meantime no longer
+// matches status = 'IN_PROGRESS'. The batch limit keeps each transaction
+// short even after a long outage; callers loop while a full batch returns.
+func (r *PostgresIncidentRepo) ReapExpired(ctx context.Context, maxAttempts, limit int) ([]ReapedIncident, error) {
+	rows, err := r.pool.Query(ctx, `
+		WITH expired AS (
+			SELECT id, lease_owner FROM incidents
+			WHERE status = 'IN_PROGRESS' AND lease_expires_at < now()
+			ORDER BY lease_expires_at
+			FOR UPDATE SKIP LOCKED
+			LIMIT $2
+		)
+		UPDATE incidents i SET
+			status           = CASE WHEN i.attempt_count >= $1 THEN 'FAILED' ELSE 'PENDING' END,
+			last_error       = 'lease expired: worker crashed or stalled',
+			next_run_at      = now(),
+			lease_token      = NULL,
+			lease_owner      = NULL,
+			lease_expires_at = NULL,
+			updated_at       = now()
+		FROM expired e
+		WHERE i.id = e.id
+		RETURNING i.id, i.status, COALESCE(e.lease_owner, '')`,
+		maxAttempts, limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("repository: reap expired: %w", err)
+	}
+	defer rows.Close()
+
+	var out []ReapedIncident
+	for rows.Next() {
+		var (
+			pgID   pgtype.UUID
+			status string
+			ri     ReapedIncident
+		)
+		if err := rows.Scan(&pgID, &status, &ri.LeaseOwner); err != nil {
+			return nil, fmt.Errorf("repository: reap expired: scan: %w", err)
+		}
+		ri.ID = uuid.UUID(pgID.Bytes)
+		ri.Status = model.Status(status)
+		out = append(out, ri)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("repository: reap expired: %w", err)
+	}
+	return out, nil
+}
+
 // scannable is satisfied by both pgx.Row and pgx.Rows.
 type scannable interface {
 	Scan(dest ...any) error

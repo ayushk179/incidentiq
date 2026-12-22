@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -95,13 +96,15 @@ func run(ctx context.Context) error {
 		),
 	}
 
-	workers := worker.NewPool(repo, worker.LogProcessor{Logger: logger}, worker.Config{
+	workers := worker.NewPool(repo, worker.StubProcessor{Logger: logger}, worker.Config{
 		Concurrency:   cfg.WorkerConcurrency,
 		PollInterval:  cfg.WorkerPollInterval,
-		LeaseDuration: cfg.WorkerLeaseDuration,
+		JobTimeout:    cfg.WorkerJobTimeout,
+		MaxAttempts:   cfg.WorkerMaxAttempts,
 		ShutdownGrace: cfg.WorkerShutdownGrace,
 		Owner:         leaseOwner(),
 	}, logger)
+	reaper := worker.NewReaper(repo, cfg.ReaperInterval, cfg.WorkerMaxAttempts, logger)
 
 	// serverErr carries a fatal HTTP server error (e.g. port already in use)
 	// back to run(), so the process exits instead of idling without a server.
@@ -113,15 +116,13 @@ func run(ctx context.Context) error {
 	}()
 	slog.Info("server started", "addr", cfg.Addr)
 
-	// The pool gets its own cancellable context so it can also be stopped
-	// when the server fails, not only on a signal.
-	workerCtx, stopWorkers := context.WithCancel(ctx)
-	defer stopWorkers()
-	workersDone := make(chan struct{})
-	go func() {
-		defer close(workersDone)
-		workers.Run(workerCtx)
-	}()
+	// Background components get their own cancellable context so they can
+	// also be stopped when the server fails, not only on a signal.
+	bgCtx, stopBackground := context.WithCancel(ctx)
+	defer stopBackground()
+	var bg sync.WaitGroup
+	bg.Go(func() { workers.Run(bgCtx) })
+	bg.Go(func() { reaper.Run(bgCtx) })
 
 	var runErr error
 	select {
@@ -138,8 +139,8 @@ func run(ctx context.Context) error {
 		runErr = errors.Join(runErr, fmt.Errorf("server shutdown: %w", err))
 	}
 
-	stopWorkers()
-	<-workersDone // bounded by WORKER_SHUTDOWN_GRACE
+	stopBackground()
+	bg.Wait() // bounded by WORKER_SHUTDOWN_GRACE
 
 	return runErr
 }
