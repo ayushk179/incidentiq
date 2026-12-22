@@ -10,8 +10,8 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] GitHub repo created, `go mod init` done, folder skeleton committed
 
 ## Phase 1 — Go backend foundation
-- [ ] Config loading from env (fail fast on missing values)
-- [ ] Structured JSON logging with slog
+- [x] Config loading from env (fail fast on missing values)
+- [x] Structured JSON logging with slog
 - [ ] Postgres via docker-compose (dev only)
 - [ ] Migrations (goose, embedded) — `incidents`, `investigation_reports`
 - [ ] pgxpool connection + `/ready` check
