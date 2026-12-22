@@ -16,7 +16,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] Migrations (goose, embedded) — `incidents`, `investigation_reports`
 - [x] pgxpool connection + `/ready` check
 - [x] Domain model + state transition rules
-- [ ] Repository: create, get, list (keyset), retry (conditional update)
+- [x] Repository: create, get, list (keyset), retry (conditional update)
 - [ ] Service layer + validation
 - [ ] HTTP handlers on stdlib ServeMux + structured errors
 - [ ] Middleware: request ID, recovery, access log, body limit
