@@ -12,9 +12,9 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 ## Phase 1 — Go backend foundation
 - [x] Config loading from env (fail fast on missing values)
 - [x] Structured JSON logging with slog
-- [ ] Postgres via docker-compose (dev only)
-- [ ] Migrations (goose, embedded) — `incidents`, `investigation_reports`
-- [ ] pgxpool connection + `/ready` check
+- [x] Postgres via docker-compose (dev only)
+- [x] Migrations (goose, embedded) — `incidents`, `investigation_reports`
+- [x] pgxpool connection + `/ready` check
 - [ ] Domain model + state transition rules
 - [ ] Repository: create, get, list (keyset), retry (conditional update)
 - [ ] Service layer + validation
