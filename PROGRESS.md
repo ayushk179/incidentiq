@@ -18,9 +18,9 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] Domain model + state transition rules
 - [x] Repository: create, get, list (keyset), retry (conditional update)
 - [x] Service layer + validation
-- [ ] HTTP handlers on stdlib ServeMux + structured errors
-- [ ] Middleware: request ID, recovery, access log, body limit
-- [ ] Graceful shutdown
+- [x] HTTP handlers on stdlib ServeMux + structured errors
+- [x] Middleware: request ID, recovery, access log, body limit
+- [x] Graceful shutdown
 - [ ] Unit tests: validation, state transitions
 - [ ] Integration tests: API + Postgres (testcontainers-go)
 - [ ] `go test ./...`, `go test -race ./...`, `go vet ./...` pass

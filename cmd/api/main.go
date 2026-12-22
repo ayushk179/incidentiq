@@ -17,6 +17,7 @@ import (
 	"github.com/ayushk179/incidentiq/internal/config"
 	"github.com/ayushk179/incidentiq/internal/db"
 	"github.com/ayushk179/incidentiq/internal/handler"
+	"github.com/ayushk179/incidentiq/internal/middleware"
 	"github.com/ayushk179/incidentiq/internal/repository"
 	"github.com/ayushk179/incidentiq/internal/service"
 )
@@ -65,7 +66,6 @@ func run(ctx context.Context) error {
 
 	repo := repository.NewPostgresIncidentRepo(pool)
 	svc := service.NewIncidentService(repo, cfg)
-	_ = svc // wired into incident handlers in the next step
 
 	mux := http.NewServeMux()
 
@@ -73,9 +73,20 @@ func run(ctx context.Context) error {
 	mux.HandleFunc("GET /health", health.Health)
 	mux.HandleFunc("GET /ready", health.Ready)
 
+	incidents := handler.NewIncidentHandler(svc)
+	mux.HandleFunc("POST /api/v1/incidents", incidents.Create)
+	mux.HandleFunc("GET /api/v1/incidents/{id}", incidents.Get)
+	mux.HandleFunc("GET /api/v1/incidents", incidents.List)
+	mux.HandleFunc("POST /api/v1/incidents/{id}/retry", incidents.Retry)
+
 	srv := &http.Server{
-		Addr:    cfg.Addr,
-		Handler: mux,
+		Addr: cfg.Addr,
+		Handler: middleware.Chain(mux,
+			middleware.Recovery,
+			middleware.RequestID,
+			middleware.AccessLog,
+			middleware.BodyLimit,
+		),
 	}
 
 	go func() {

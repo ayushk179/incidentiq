@@ -30,23 +30,23 @@ func (s Status) CanTransitionTo(next Status) bool {
 }
 
 type Incident struct {
-	ID             uuid.UUID
-	Title          string
-	Description    string
-	Services       []string
-	RequestID      *string
-	WindowStart    time.Time
-	WindowEnd      time.Time
-	Status         Status
-	AttemptCount   int
-	RetryCount     int
-	NextRunAt      time.Time
-	LeaseToken     *uuid.UUID
-	LeaseOwner     *string
-	LeaseExpiresAt *time.Time
-	LastError      *string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	ID             uuid.UUID  `json:"id"`
+	Title          string     `json:"title"`
+	Description    string     `json:"description"`
+	Services       []string   `json:"services"`
+	RequestID      *string    `json:"requestId,omitempty"`
+	WindowStart    time.Time  `json:"startTime"`
+	WindowEnd      time.Time  `json:"endTime"`
+	Status         Status     `json:"status"`
+	AttemptCount   int        `json:"attemptCount"`
+	RetryCount     int        `json:"retryCount"`
+	NextRunAt      time.Time  `json:"nextRunAt"`
+	LeaseToken     *uuid.UUID `json:"-"`
+	LeaseOwner     *string    `json:"-"`
+	LeaseExpiresAt *time.Time `json:"-"`
+	LastError      *string    `json:"lastError,omitempty"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	UpdatedAt      time.Time  `json:"updatedAt"`
 }
 
 type Verdict string
