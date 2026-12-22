@@ -26,12 +26,12 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] `go test ./...`, `go test -race ./...`, `go vet ./...` pass
 
 ## Phase 2 — Demo microservices and observability
-- [ ] order-service, payment-service, inventory-service
-- [ ] Request-ID propagation over HTTP
-- [ ] Structured JSON logs (labels: service, level only)
-- [ ] Loki + Grafana Alloy + Grafana in compose
-- [ ] Grafana datasource provisioned
-- [ ] Failure scenarios A–E triggerable via script
+- [x] order-service, payment-service, inventory-service
+- [x] Request-ID propagation over HTTP
+- [x] Structured JSON logs (labels: service, level only)
+- [x] Loki + Grafana Alloy + Grafana in compose
+- [x] Grafana datasource provisioned
+- [x] Failure scenarios A–E triggerable via script
 
 ## Phase 3 — Asynchronous investigation engine
 - [ ] Worker pool with SKIP LOCKED claiming

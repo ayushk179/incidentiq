@@ -1,0 +1,49 @@
+// Discover all running Docker containers.
+discovery.docker "all" {
+  host = "unix:///var/run/docker.sock"
+}
+
+// Relabel: strip the leading "/" from container names and use as the "service" label.
+// Docker names look like "/order-service"; the regex captures everything after the slash.
+discovery.relabel "docker" {
+  targets = discovery.docker.all.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "service"
+  }
+}
+
+// Tail container stdout/stderr and forward to the processing stage.
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.docker.output
+  forward_to = [loki.process.extract_level.receiver]
+}
+
+// Extract the "level" field from each JSON log line and promote it to a Loki label.
+// All other fields stay in the log body — especially request_id, which has high
+// cardinality and must NOT become a label.
+loki.process "extract_level" {
+  stage.json {
+    expressions = {
+      level = "level",
+    }
+  }
+
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+
+  forward_to = [loki.write.loki.receiver]
+}
+
+// Ship to Loki. "loki" resolves to the docker-compose service name.
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

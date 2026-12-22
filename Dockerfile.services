@@ -1,0 +1,13 @@
+FROM golang:1.23-alpine AS builder
+ARG SERVICE
+ENV GOTOOLCHAIN=local
+WORKDIR /app
+# Copy only the service's own go.mod/go.sum (uuid only — no pgx dependency).
+COPY cmd/${SERVICE}/go.mod cmd/${SERVICE}/go.sum ./
+RUN go mod download
+COPY cmd/${SERVICE}/ ./
+RUN go build -o /service .
+
+FROM alpine:3.20
+COPY --from=builder /service /service
+CMD ["/service"]

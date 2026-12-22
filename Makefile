@@ -1,10 +1,10 @@
-.PHONY: up down run test test-race vet lint tidy
+.PHONY: up down run test test-race vet lint tidy logs scenario-a scenario-b scenario-c scenario-d scenario-e
 
 -include .env
 export
 
 up:
-	docker compose up -d
+	docker compose up -d --build
 
 down:
 	docker compose down
@@ -26,3 +26,21 @@ lint:
 
 tidy:
 	go mod tidy
+
+logs:
+	docker compose logs -f --tail=50
+
+scenario-a:
+	bash scripts/scenarios.sh a
+
+scenario-b:
+	bash scripts/scenarios.sh b
+
+scenario-c:
+	bash scripts/scenarios.sh c
+
+scenario-d:
+	bash scripts/scenarios.sh d
+
+scenario-e:
+	bash scripts/scenarios.sh e
