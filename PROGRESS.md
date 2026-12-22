@@ -15,7 +15,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] Postgres via docker-compose (dev only)
 - [x] Migrations (goose, embedded) — `incidents`, `investigation_reports`
 - [x] pgxpool connection + `/ready` check
-- [ ] Domain model + state transition rules
+- [x] Domain model + state transition rules
 - [ ] Repository: create, get, list (keyset), retry (conditional update)
 - [ ] Service layer + validation
 - [ ] HTTP handlers on stdlib ServeMux + structured errors
