@@ -74,69 +74,11 @@ func run(ctx context.Context) error {
 	}
 	slog.Info("migrations applied")
 
-	repo := repository.NewPostgresIncidentRepo(pool)
-	svc := service.NewIncidentService(repo, cfg)
-
-	mux := http.NewServeMux()
-
-	health := handler.NewHealthHandler(pool)
-	mux.HandleFunc("GET /health", health.Health)
-	mux.HandleFunc("GET /ready", health.Ready)
-
-	incidents := handler.NewIncidentHandler(svc)
-	mux.HandleFunc("POST /api/v1/incidents", incidents.Create)
-	mux.HandleFunc("GET /api/v1/incidents/{id}", incidents.Get)
-	mux.HandleFunc("GET /api/v1/incidents", incidents.List)
-	mux.HandleFunc("POST /api/v1/incidents/{id}/retry", incidents.Retry)
-	mux.HandleFunc("GET /api/v1/incidents/{id}/report", incidents.Report)
-
-	srv := &http.Server{
-		Addr: cfg.Addr,
-		Handler: middleware.Chain(mux,
-			middleware.Recovery,
-			middleware.RequestID,
-			middleware.AccessLog,
-			middleware.BodyLimit,
-		),
-	}
-
-	// Investigation pipeline: Loki client -> fetcher -> correlator ->
-	// context builder (redaction, budget, prompt) -> provider.
-	lokiClient := loki.New(loki.Config{
-		BaseURL:    cfg.LokiURL,
-		Timeout:    cfg.LokiTimeout,
-		MaxRetries: cfg.LokiMaxRetries,
-		PageSize:   cfg.LokiPageSize,
-		MaxLines:   cfg.LokiMaxLines,
-	}, nil)
-	callGraph := investigation.CallGraph(cfg.ServiceDependencies)
-	provider, err := newProvider(cfg, callGraph)
+	app, err := newApp(cfg, pool, logger)
 	if err != nil {
 		return err
 	}
-	processor := investigation.NewProcessor(
-		investigation.NewFetcher(lokiClient, investigation.FetchConfig{
-			Concurrency: cfg.FetchConcurrency,
-			TopN:        cfg.DiscoveryTopN,
-		}),
-		investigation.NewCorrelator(callGraph, investigation.DefaultSkewTolerance),
-		investigation.NewContextBuilder(investigation.ContextConfig{
-			MaxEvidenceChars: cfg.LLMMaxEvidenceChars,
-			MaxLineChars:     cfg.LLMMaxLineChars,
-		}, callGraph),
-		provider,
-		logger,
-	)
-
-	workers := worker.NewPool(repo, processor, worker.Config{
-		Concurrency:   cfg.WorkerConcurrency,
-		PollInterval:  cfg.WorkerPollInterval,
-		JobTimeout:    cfg.WorkerJobTimeout,
-		MaxAttempts:   cfg.WorkerMaxAttempts,
-		ShutdownGrace: cfg.WorkerShutdownGrace,
-		Owner:         leaseOwner(),
-	}, logger)
-	reaper := worker.NewReaper(repo, cfg.ReaperInterval, cfg.WorkerMaxAttempts, logger)
+	srv := &http.Server{Addr: cfg.Addr, Handler: app.handler}
 
 	// serverErr carries a fatal HTTP server error (e.g. port already in use)
 	// back to run(), so the process exits instead of idling without a server.
@@ -152,9 +94,7 @@ func run(ctx context.Context) error {
 	// also be stopped when the server fails, not only on a signal.
 	bgCtx, stopBackground := context.WithCancel(ctx)
 	defer stopBackground()
-	var bg sync.WaitGroup
-	bg.Go(func() { workers.Run(bgCtx) })
-	bg.Go(func() { reaper.Run(bgCtx) })
+	waitBackground := app.runBackground(bgCtx)
 
 	var runErr error
 	select {
@@ -172,9 +112,94 @@ func run(ctx context.Context) error {
 	}
 
 	stopBackground()
-	bg.Wait() // bounded by WORKER_SHUTDOWN_GRACE
+	waitBackground() // bounded by WORKER_SHUTDOWN_GRACE
 
 	return runErr
+}
+
+// app is the wired service: HTTP handler, worker pool and reaper. run()
+// owns the process concerns around it (config, database, migrations,
+// signals, the listening server); tests build the same app with newApp, so
+// they exercise the production wiring rather than a copy of it.
+type app struct {
+	handler http.Handler
+	workers *worker.Pool
+	reaper  *worker.Reaper
+}
+
+// newApp wires every component by constructor injection.
+func newApp(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) (*app, error) {
+	repo := repository.NewPostgresIncidentRepo(pool)
+	svc := service.NewIncidentService(repo, cfg)
+
+	mux := http.NewServeMux()
+
+	health := handler.NewHealthHandler(pool)
+	mux.HandleFunc("GET /health", health.Health)
+	mux.HandleFunc("GET /ready", health.Ready)
+
+	incidents := handler.NewIncidentHandler(svc)
+	mux.HandleFunc("POST /api/v1/incidents", incidents.Create)
+	mux.HandleFunc("GET /api/v1/incidents/{id}", incidents.Get)
+	mux.HandleFunc("GET /api/v1/incidents", incidents.List)
+	mux.HandleFunc("POST /api/v1/incidents/{id}/retry", incidents.Retry)
+	mux.HandleFunc("GET /api/v1/incidents/{id}/report", incidents.Report)
+
+	// Investigation pipeline: Loki client -> fetcher -> correlator ->
+	// context builder (redaction, budget, prompt) -> provider.
+	lokiClient := loki.New(loki.Config{
+		BaseURL:    cfg.LokiURL,
+		Timeout:    cfg.LokiTimeout,
+		MaxRetries: cfg.LokiMaxRetries,
+		PageSize:   cfg.LokiPageSize,
+		MaxLines:   cfg.LokiMaxLines,
+	}, nil)
+	callGraph := investigation.CallGraph(cfg.ServiceDependencies)
+	provider, err := newProvider(cfg, callGraph)
+	if err != nil {
+		return nil, err
+	}
+	processor := investigation.NewProcessor(
+		investigation.NewFetcher(lokiClient, investigation.FetchConfig{
+			Concurrency: cfg.FetchConcurrency,
+			TopN:        cfg.DiscoveryTopN,
+		}),
+		investigation.NewCorrelator(callGraph, investigation.DefaultSkewTolerance),
+		investigation.NewContextBuilder(investigation.ContextConfig{
+			MaxEvidenceChars: cfg.LLMMaxEvidenceChars,
+			MaxLineChars:     cfg.LLMMaxLineChars,
+		}, callGraph),
+		provider,
+		logger,
+	)
+
+	return &app{
+		handler: middleware.Chain(mux,
+			middleware.Recovery,
+			middleware.RequestID,
+			middleware.AccessLog,
+			middleware.BodyLimit,
+		),
+		workers: worker.NewPool(repo, processor, worker.Config{
+			Concurrency:   cfg.WorkerConcurrency,
+			PollInterval:  cfg.WorkerPollInterval,
+			JobTimeout:    cfg.WorkerJobTimeout,
+			MaxAttempts:   cfg.WorkerMaxAttempts,
+			ShutdownGrace: cfg.WorkerShutdownGrace,
+			Owner:         leaseOwner(),
+		}, logger),
+		reaper: worker.NewReaper(repo, cfg.ReaperInterval, cfg.WorkerMaxAttempts, logger),
+	}, nil
+}
+
+// runBackground starts the worker pool and the reaper. They stop when ctx
+// ends; the returned func waits until they have (bounded by
+// WORKER_SHUTDOWN_GRACE).
+func (a *app) runBackground(ctx context.Context) (wait func()) {
+	var bg sync.WaitGroup
+	bg.Go(func() { a.workers.Run(ctx) })
+	bg.Go(func() { a.reaper.Run(ctx) })
+	return bg.Wait
 }
 
 // leaseOwner identifies this process in lease_owner: the hostname for humans

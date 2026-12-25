@@ -134,10 +134,10 @@ func TestScore(t *testing.T) {
 func TestFakeLokiFilters(t *testing.T) {
 	t.Parallel()
 	cases, _ := LoadCases()
-	var f *fakeLoki
+	var f *FakeLoki
 	for _, c := range cases {
 		if c.ID == "G" {
-			f, _ = newFakeLoki(c)
+			f, _ = NewFakeLoki(c)
 		}
 	}
 	window := func(q loki.Query) loki.Query {

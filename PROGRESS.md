@@ -52,7 +52,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] Scenario evaluation harness (A–E + synthetic F–I; `go run ./cmd/eval`; results and prompt transcripts in eval/results/)
 
 ## Phase 5 — Testing and deployment
-- [ ] Failure tests (timeouts, Loki down, rate limits, malformed output, restart)
+- [x] Failure tests (timeouts, Loki down, rate limits, malformed output, restart): end-to-end in `cmd/api/app_test.go`; found and fixed /ready hanging on an unreachable DB
 - [ ] Benchmarks: sequential vs concurrent fetch, correlation (record real numbers)
 - [x] Dockerfile + full `docker compose up --build` (distroless nonroot, 23.8 MB; `make deps` for local dev)
 - [x] GitHub Actions: build, test, race, vet, lint (first run green: lint, test incl. testcontainers, docker)
@@ -105,6 +105,10 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-25 | .dockerignore excludes .env and key files | The Gemini key must never land in an image layer | rely on not copying them |
 | 2026-12-25 | API in compose by default; `make deps` starts the rest for `make run` | `docker compose up --build` is the one-command demo; local dev keeps fast go run | compose profile for the API |
 | 2026-12-25 | CI: gofmt + golangci-lint v2.16.0 (pinned to local), vet + race tests incl. testcontainers, docker build; no secrets | CI and laptops agree; live LLM tests never run in CI | lint version floating; push images now |
+| 2026-12-25 | Wiring moved from run() to newApp(); end-to-end failure tests build it against real Postgres, fake Loki and fake Gemini over HTTP | Unit tests proved each layer; nothing proved a failure ends in the right incident state. Tests use the production wiring, not a copy | wire components by hand in the test; only unit tests |
+| 2026-12-25 | Tests fast-forward retry backoff and leases in SQL | No production settings that only tests use | WORKER_RETRY_BACKOFF setting |
+| 2026-12-25 | Invalid LLM output stays retryable (worst case 3 attempts x 2 calls = 6 requests, pinned by a test) | Output varies per call, so a fresh attempt often succeeds; the eval showed invalid output is rare | make ErrInvalidOutput permanent (2 calls max) |
+| 2026-12-25 | /ready pings the DB with a 2s deadline; /health checks nothing | An unreachable DB never answers, so Ping waited as long as the caller (found by the e2e test); restarting would not fix a DB outage | Ping with the request context only |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |

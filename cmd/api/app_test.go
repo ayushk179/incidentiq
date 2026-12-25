@@ -1,0 +1,589 @@
+package main
+
+// End-to-end failure tests: the production wiring (newApp) against a real
+// Postgres (testcontainers), a fake Loki behind HTTP (so the real Loki
+// client runs) and a fake Gemini behind HTTP (so the real Gemini client
+// runs, with its retries and permanent errors). Each test scripts a failure,
+// posts an incident through the API, and checks where the incident ends up.
+//
+// The tests share one database and every app claims any pending incident,
+// so they do not run in parallel (t.Setenv enforces that too).
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+
+	"github.com/ayushk179/incidentiq/internal/config"
+	"github.com/ayushk179/incidentiq/internal/db"
+	"github.com/ayushk179/incidentiq/internal/eval"
+	"github.com/ayushk179/incidentiq/internal/loki"
+)
+
+var (
+	testDSN       string
+	testDB        *pgxpool.Pool
+	testContainer string // Docker ID, to pause the database
+)
+
+func TestMain(m *testing.M) {
+	flag.Parse()
+	if testing.Short() {
+		fmt.Println("skipping end-to-end tests in -short mode")
+		os.Exit(0)
+	}
+	os.Exit(runTests(m))
+}
+
+// runTests exists so deferred cleanup runs before os.Exit, which skips defers.
+func runTests(m *testing.M) int {
+	ctx := context.Background()
+	ctr, err := postgres.Run(ctx, "postgres:16-alpine",
+		postgres.WithDatabase("incidentiq_e2e"),
+		postgres.WithUsername("test"),
+		postgres.WithPassword("test"),
+		postgres.BasicWaitStrategies(),
+	)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "start postgres container: %v\n", err)
+		return 1
+	}
+	defer func() {
+		if err := testcontainers.TerminateContainer(ctr); err != nil {
+			fmt.Fprintf(os.Stderr, "terminate container: %v\n", err)
+		}
+	}()
+	testContainer = ctr.GetContainerID()
+
+	if testDSN, err = ctr.ConnectionString(ctx, "sslmode=disable"); err != nil {
+		fmt.Fprintf(os.Stderr, "connection string: %v\n", err)
+		return 1
+	}
+	if testDB, err = pgxpool.New(ctx, testDSN); err != nil {
+		fmt.Fprintf(os.Stderr, "db pool: %v\n", err)
+		return 1
+	}
+	defer testDB.Close()
+	if err := db.RunMigrations(stdlib.OpenDBFromPool(testDB)); err != nil {
+		fmt.Fprintf(os.Stderr, "migrations: %v\n", err)
+		return 1
+	}
+	return m.Run()
+}
+
+// --- the system under test ---------------------------------------------
+
+type testApp struct {
+	url  string
+	stop func() // shut down like run() does: stop intake, drain workers
+}
+
+// startApp builds the app exactly as main does, from environment variables
+// (so config validation runs too). env overrides the defaults below, which
+// shrink every timer so a failure test takes seconds, not minutes.
+func startApp(t *testing.T, lokiURL, geminiURL string, env map[string]string) *testApp {
+	t.Helper()
+	vars := map[string]string{
+		"DATABASE_URL":          testDSN,
+		"LOKI_URL":              lokiURL,
+		"LOKI_TIMEOUT":          "1s",
+		"LOKI_MAX_RETRIES":      "1",
+		"LLM_PROVIDER":          "gemini",
+		"GEMINI_API_KEY":        "test-key",
+		"GEMINI_BASE_URL":       geminiURL,
+		"LLM_RPM":               "0",
+		"LLM_TIMEOUT":           "1s",
+		"LLM_MAX_RETRIES":       "2",
+		"WORKER_CONCURRENCY":    "1",
+		"WORKER_POLL_INTERVAL":  "50ms",
+		"WORKER_JOB_TIMEOUT":    "10s",
+		"WORKER_SHUTDOWN_GRACE": "100ms",
+		"REAPER_INTERVAL":       "100ms",
+	}
+	for k, v := range env {
+		vars[k] = v
+	}
+	for k, v := range vars {
+		t.Setenv(k, v)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	logger := slog.New(slog.NewJSONHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelInfo}))
+	a, err := newApp(cfg, testDB, logger)
+	if err != nil {
+		t.Fatalf("newApp: %v", err)
+	}
+
+	srv := httptest.NewServer(a.handler)
+	ctx, cancel := context.WithCancel(context.Background())
+	wait := a.runBackground(ctx)
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		srv.Close()
+		cancel()
+		wait()
+	}
+	t.Cleanup(stop)
+	return &testApp{url: srv.URL, stop: stop}
+}
+
+// --- fake Loki: the eval case's lines, behind Loki's HTTP API -----------
+
+type fakeLoki struct {
+	logs *eval.FakeLoki
+	// fail, if set, makes a query answer 503. It sees the query's service
+	// and level label (level is "" for a request trace).
+	fail     func(service, level string) bool
+	requests atomic.Int64
+}
+
+var (
+	reService = regexp.MustCompile(`service="([^"]+)"`)
+	reLevel   = regexp.MustCompile(`level="([^"]+)"`)
+	reReqID   = regexp.MustCompile(`request_id="([^"]+)"`)
+)
+
+func newFakeLoki(t *testing.T, caseID string, fail func(service, level string) bool) *httptest.Server {
+	t.Helper()
+	cases, err := eval.LoadCases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeLoki{fail: fail}
+	for _, c := range cases {
+		if c.ID == caseID {
+			if f.logs, err = eval.NewFakeLoki(c); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if f.logs == nil {
+		t.Fatalf("no eval case %q", caseID)
+	}
+	srv := httptest.NewServer(f)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// ServeHTTP parses just enough of the LogQL our client writes (see
+// loki.Query.LogQL) to filter the same way Loki would.
+func (f *fakeLoki) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.requests.Add(1)
+	q := r.URL.Query()
+	logql := q.Get("query")
+	match := func(re *regexp.Regexp) string {
+		if m := re.FindStringSubmatch(logql); m != nil {
+			return m[1]
+		}
+		return ""
+	}
+	query := loki.Query{Service: match(reService), Level: match(reLevel), RequestID: match(reReqID)}
+	if f.fail != nil && f.fail(query.Service, query.Level) {
+		http.Error(w, "loki is down", http.StatusServiceUnavailable)
+		return
+	}
+	startNS, _ := strconv.ParseInt(q.Get("start"), 10, 64)
+	endNS, _ := strconv.ParseInt(q.Get("end"), 10, 64)
+	query.Start, query.End = time.Unix(0, startNS), time.Unix(0, endNS)
+
+	res, _ := f.logs.QueryRange(r.Context(), query)
+	type stream struct {
+		Stream map[string]string `json:"stream"`
+		Values [][2]string       `json:"values"`
+	}
+	streams := []stream{}
+	for _, e := range res.Entries {
+		streams = append(streams, stream{e.Labels, [][2]string{{strconv.FormatInt(e.Timestamp.UnixNano(), 10), e.Line}}})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status": "success",
+		"data":   map[string]any{"resultType": "streams", "result": streams},
+	})
+}
+
+// --- fake Gemini: a scripted handler per call ---------------------------
+
+type fakeGemini struct {
+	calls  atomic.Int64
+	answer func(call int, w http.ResponseWriter, r *http.Request)
+}
+
+func newFakeGemini(t *testing.T, answer func(call int, w http.ResponseWriter, r *http.Request)) (*httptest.Server, *fakeGemini) {
+	t.Helper()
+	f := &fakeGemini{answer: answer}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		f.answer(int(f.calls.Add(1)), w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, f
+}
+
+// validReportB is an answer the validator accepts for eval case B: L001
+// is always among the lines sent, and MEDIUM needs no origin line.
+const validReportB = `{"verdict":"ROOT_CAUSE_IDENTIFIED","summary":"inventory-service failed to reserve stock",` +
+	`"hypotheses":[{"rank":1,"title":"Inventory reservation error","originatingService":"inventory-service",` +
+	`"confidence":"MEDIUM","reasoning":"order-service reports the inventory failure","evidenceIds":["L001"]}],` +
+	`"timeline":[],"affectedServices":["inventory-service"],"remediation":[],"uncertainties":[]}`
+
+func writeAnswer(w http.ResponseWriter, text string) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"candidates": []any{map[string]any{
+			"content":      map[string]any{"role": "model", "parts": []any{map[string]any{"text": text}}},
+			"finishReason": "STOP",
+		}},
+		"usageMetadata": map[string]any{"promptTokenCount": 100, "candidatesTokenCount": 50},
+	})
+}
+
+func writeError(w http.ResponseWriter, code int, status, details string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_, _ = fmt.Fprintf(w, `{"error":{"code":%d,"message":"fake","status":%q,"details":[%s]}}`, code, status, details)
+}
+
+// --- API helpers --------------------------------------------------------
+
+type incidentView struct {
+	Status       string `json:"status"`
+	AttemptCount int    `json:"attemptCount"`
+	LastError    string `json:"lastError"`
+}
+
+// createIncident posts an incident whose window covers the eval case logs.
+func createIncident(t *testing.T, a *testApp) string {
+	t.Helper()
+	body := fmt.Sprintf(`{"title":"e2e","description":"failure test","services":["order-service","payment-service","inventory-service"],"startTime":%q,"endTime":%q}`,
+		eval.Base.Add(-time.Minute).Format(time.RFC3339), eval.Base.Add(5*time.Minute).Format(time.RFC3339))
+	resp, err := http.Post(a.url+"/api/v1/incidents", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var out struct {
+		IncidentID string `json:"incidentId"`
+	}
+	if resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusCreated {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("create: HTTP %d: %s", resp.StatusCode, b)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || out.IncidentID == "" {
+		t.Fatalf("create: %v %+v", err, out)
+	}
+	return out.IncidentID
+}
+
+func getIncident(t *testing.T, a *testApp, id string) incidentView {
+	t.Helper()
+	resp, err := http.Get(a.url + "/api/v1/incidents/" + id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var v incidentView
+	if err := json.NewDecoder(resp.Body).Decode(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// waitSettled polls until the incident is COMPLETED or FAILED. Retry
+// backoff is 10s and more in production; rather than add a setting only
+// tests would use, it moves a waiting retry's next_run_at to now (the same
+// "fast-forward in SQL" the repository tests use for leases).
+func waitSettled(t *testing.T, a *testApp, id string, within time.Duration) incidentView {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for {
+		v := getIncident(t, a, id)
+		if v.Status == "COMPLETED" || v.Status == "FAILED" {
+			return v
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("incident still %s after %s: %+v", v.Status, within, v)
+		}
+		if _, err := testDB.Exec(context.Background(),
+			"UPDATE incidents SET next_run_at = now() WHERE id = $1 AND status = 'PENDING' AND next_run_at > now()", id); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func reset(t *testing.T) {
+	t.Helper()
+	if _, err := testDB.Exec(context.Background(), "TRUNCATE incidents CASCADE"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func reportCount(t *testing.T, id string) int {
+	t.Helper()
+	var n int
+	if err := testDB.QueryRow(context.Background(),
+		"SELECT count(*) FROM investigation_reports WHERE incident_id = $1", id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// --- the scenarios ------------------------------------------------------
+
+func TestFailures(t *testing.T) {
+	tests := []struct {
+		name        string
+		lokiFail    func(service, level string) bool
+		gemini      func(call int, w http.ResponseWriter, r *http.Request)
+		env         map[string]string
+		wantStatus  string
+		wantAttempt int
+		wantCalls   int64  // HTTP requests Gemini received
+		wantError   string // substring of lastError
+		check       func(t *testing.T, a *testApp, id string)
+	}{
+		{
+			name:        "loki down for every query: retried, then FAILED",
+			lokiFail:    func(string, string) bool { return true },
+			gemini:      func(_ int, w http.ResponseWriter, _ *http.Request) { writeAnswer(w, validReportB) },
+			wantStatus:  "FAILED",
+			wantAttempt: 3,
+			wantCalls:   0,
+			wantError:   "no logs could be fetched",
+		},
+		{
+			name:        "loki down for one service: completed, gap recorded",
+			lokiFail:    func(service, level string) bool { return service == "payment-service" && level == "ERROR" },
+			gemini:      func(_ int, w http.ResponseWriter, _ *http.Request) { writeAnswer(w, validReportB) },
+			wantStatus:  "COMPLETED",
+			wantAttempt: 1,
+			wantCalls:   1,
+			check: func(t *testing.T, a *testApp, id string) {
+				resp, err := http.Get(a.url + "/api/v1/incidents/" + id + "/report")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = resp.Body.Close() }()
+				var rep struct {
+					LogCoverage struct {
+						ErrorFetches []struct {
+							Service string `json:"service"`
+							Error   string `json:"error"`
+						} `json:"errorFetches"`
+					} `json:"logCoverage"`
+				}
+				if err := json.NewDecoder(resp.Body).Decode(&rep); err != nil {
+					t.Fatal(err)
+				}
+				var gap bool
+				for _, f := range rep.LogCoverage.ErrorFetches {
+					if f.Service == "payment-service" && f.Error != "" {
+						gap = true
+					}
+				}
+				if !gap {
+					t.Errorf("report coverage does not record payment-service's failure: %+v", rep.LogCoverage)
+				}
+			},
+		},
+		{
+			name: "gemini 503 twice, then answers: client retries inside one attempt",
+			gemini: func(call int, w http.ResponseWriter, _ *http.Request) {
+				if call <= 2 {
+					writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "")
+					return
+				}
+				writeAnswer(w, validReportB)
+			},
+			wantStatus:  "COMPLETED",
+			wantAttempt: 1,
+			wantCalls:   3,
+		},
+		{
+			name: "gemini daily quota exhausted: FAILED at once, no retries",
+			gemini: func(_ int, w http.ResponseWriter, _ *http.Request) {
+				writeError(w, http.StatusTooManyRequests, "RESOURCE_EXHAUSTED",
+					`{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}`)
+			},
+			wantStatus:  "FAILED",
+			wantAttempt: 1,
+			wantCalls:   1,
+		},
+		{
+			// Decision (2026-12-25): invalid output stays retryable, because a
+			// fresh attempt often succeeds. This pins the worst-case cost:
+			// 3 attempts x (answer + one repair) = 6 calls.
+			name:        "gemini answers invalid JSON every time: retried, 6 calls, FAILED",
+			gemini:      func(_ int, w http.ResponseWriter, _ *http.Request) { writeAnswer(w, "this is not json") },
+			wantStatus:  "FAILED",
+			wantAttempt: 3,
+			wantCalls:   6,
+			wantError:   "failed validation",
+		},
+		{
+			name: "gemini hangs past LLM_TIMEOUT: attempt fails on time, retry completes",
+			gemini: func(call int, w http.ResponseWriter, r *http.Request) {
+				if call == 1 {
+					<-r.Context().Done() // never answers; the client gives up
+					return
+				}
+				writeAnswer(w, validReportB)
+			},
+			env:         map[string]string{"LLM_MAX_RETRIES": "0"},
+			wantStatus:  "COMPLETED",
+			wantAttempt: 2,
+			wantCalls:   2,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reset(t)
+			lokiSrv := newFakeLoki(t, "B", tt.lokiFail)
+			geminiSrv, gem := newFakeGemini(t, tt.gemini)
+			a := startApp(t, lokiSrv.URL, geminiSrv.URL, tt.env)
+
+			id := createIncident(t, a)
+			v := waitSettled(t, a, id, 30*time.Second)
+
+			if v.Status != tt.wantStatus || v.AttemptCount != tt.wantAttempt {
+				t.Errorf("incident = %s after %d attempts, want %s after %d (lastError %q)",
+					v.Status, v.AttemptCount, tt.wantStatus, tt.wantAttempt, v.LastError)
+			}
+			if got := gem.calls.Load(); got != tt.wantCalls {
+				t.Errorf("gemini received %d requests, want %d", got, tt.wantCalls)
+			}
+			if !strings.Contains(v.LastError, tt.wantError) {
+				t.Errorf("lastError = %q, want it to contain %q", v.LastError, tt.wantError)
+			}
+			wantReports := 0
+			if tt.wantStatus == "COMPLETED" {
+				wantReports = 1
+			}
+			if n := reportCount(t, id); n != wantReports {
+				t.Errorf("%d reports stored, want %d", n, wantReports)
+			}
+			if tt.check != nil {
+				tt.check(t, a, id)
+			}
+		})
+	}
+}
+
+// TestRestartMidJob: process A is shut down while it waits on the LLM. Its
+// lease expires (fast-forwarded), process B's reaper requeues the incident
+// and B completes it: one report, attempt 2, nothing lost or duplicated.
+func TestRestartMidJob(t *testing.T) {
+	reset(t)
+	lokiSrv := newFakeLoki(t, "B", nil)
+	inFlight := make(chan struct{})
+	geminiSrv, gem := newFakeGemini(t, func(call int, w http.ResponseWriter, r *http.Request) {
+		if call == 1 {
+			close(inFlight)
+			<-r.Context().Done() // A is stopped while waiting here
+			return
+		}
+		writeAnswer(w, validReportB)
+	})
+	// A long LLM timeout: A must be stopped by the shutdown, not time out.
+	env := map[string]string{"LLM_TIMEOUT": "30s", "WORKER_JOB_TIMEOUT": "61s", "LLM_MAX_RETRIES": "0"}
+
+	a := startApp(t, lokiSrv.URL, geminiSrv.URL, env)
+	id := createIncident(t, a)
+	select {
+	case <-inFlight:
+	case <-time.After(15 * time.Second):
+		t.Fatal("A never called the LLM")
+	}
+	a.stop() // like SIGTERM: grace (100ms) runs out, the job is abandoned
+
+	var status string
+	if err := testDB.QueryRow(context.Background(), "SELECT status FROM incidents WHERE id = $1", id).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "IN_PROGRESS" {
+		t.Fatalf("after A stopped, status = %s, want IN_PROGRESS (abandoned, lease still held)", status)
+	}
+	// Time passes: A's lease expires.
+	if _, err := testDB.Exec(context.Background(),
+		"UPDATE incidents SET lease_expires_at = now() - interval '1 second' WHERE id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+
+	b := startApp(t, lokiSrv.URL, geminiSrv.URL, env)
+	v := waitSettled(t, b, id, 30*time.Second)
+	if v.Status != "COMPLETED" || v.AttemptCount != 2 {
+		t.Errorf("incident = %s after %d attempts, want COMPLETED after 2", v.Status, v.AttemptCount)
+	}
+	if n := reportCount(t, id); n != 1 {
+		t.Errorf("%d reports stored, want exactly 1", n)
+	}
+	if got := gem.calls.Load(); got != 2 {
+		t.Errorf("gemini received %d requests, want 2 (A's abandoned one, B's)", got)
+	}
+}
+
+// TestDatabaseUnreachable: with Postgres paused, /ready must say 503
+// promptly (an orchestrator stops routing traffic) while /health stays 200
+// (the process is alive; restarting it would not help).
+func TestDatabaseUnreachable(t *testing.T) {
+	reset(t)
+	lokiSrv := newFakeLoki(t, "B", nil)
+	geminiSrv, _ := newFakeGemini(t, func(_ int, w http.ResponseWriter, _ *http.Request) { writeAnswer(w, validReportB) })
+	a := startApp(t, lokiSrv.URL, geminiSrv.URL, nil)
+
+	docker := func(cmd string) {
+		t.Helper()
+		if out, err := exec.Command("docker", cmd, testContainer).CombinedOutput(); err != nil {
+			t.Fatalf("docker %s: %v: %s", cmd, err, out)
+		}
+	}
+	docker("pause")
+	t.Cleanup(func() { docker("unpause") })
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	get := func(path string) (int, time.Duration) {
+		t.Helper()
+		start := time.Now()
+		resp, err := client.Get(a.url + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v (after %s)", path, err, time.Since(start).Round(time.Millisecond))
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode, time.Since(start)
+	}
+	if code, _ := get("/health"); code != http.StatusOK {
+		t.Errorf("/health = %d, want 200", code)
+	}
+	code, took := get("/ready")
+	if code != http.StatusServiceUnavailable {
+		t.Errorf("/ready = %d, want 503", code)
+	}
+	if took > 3*time.Second {
+		t.Errorf("/ready took %s; a probe needs a prompt answer", took)
+	}
+}

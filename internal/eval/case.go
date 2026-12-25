@@ -86,17 +86,18 @@ func LoadCases() ([]Case, error) {
 // line (Docker capture delay), as seen on the dev stack.
 const lokiLag = 250 * time.Microsecond
 
-// fakeLoki serves a case's lines and filters them the way the real
+// FakeLoki serves a case's lines and filters them the way the real
 // queries do: by service label, by level label, and by request ID.
-type fakeLoki struct{ entries []fakeEntry }
+// Exported for the API's end-to-end tests, which put it behind HTTP.
+type FakeLoki struct{ entries []fakeEntry }
 
 type fakeEntry struct {
 	service, level, requestID string
 	entry                     loki.Entry
 }
 
-func newFakeLoki(c Case) (*fakeLoki, error) {
-	f := &fakeLoki{}
+func NewFakeLoki(c Case) (*FakeLoki, error) {
+	f := &FakeLoki{}
 	for i, l := range c.Logs {
 		at := Base.Add(time.Duration(l.US) * time.Microsecond)
 		obj := make(map[string]any, len(l.Line)+1)
@@ -122,7 +123,7 @@ func newFakeLoki(c Case) (*fakeLoki, error) {
 	return f, nil
 }
 
-func (f *fakeLoki) QueryRange(_ context.Context, q loki.Query) (loki.Result, error) {
+func (f *FakeLoki) QueryRange(_ context.Context, q loki.Query) (loki.Result, error) {
 	var res loki.Result
 	for _, e := range f.entries {
 		ts := e.entry.Timestamp

@@ -86,7 +86,7 @@ func Run(ctx context.Context, p investigation.Provider, cases []Case, opts Optio
 
 func runCase(ctx context.Context, p investigation.Provider, c Case, opts Options) Result {
 	res := Result{CaseID: c.ID, Source: c.Source, Expected: c.Expect}
-	logs, err := newFakeLoki(c)
+	logs, err := NewFakeLoki(c)
 	if err != nil {
 		res.Error = err.Error()
 		return res
