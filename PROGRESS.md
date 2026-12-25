@@ -124,6 +124,9 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-26 | Alert → incident mapping in the service layer over a source-neutral AlertInput; Grafana specifics in internal/alert + handler | Another alert source adds an adapter only | map in the handler |
 | 2026-12-26 | Webhook route exempt from the 64 KiB middleware limit, enforces 1 MiB itself | A notification carries every alert of its group; a handler limit cannot raise the middleware's | raise the global limit |
 | 2026-12-26 | Demo Grafana 11.3.0 → 13.4.1, alerting provisioned as code (rule, signed contact point with secret from env, group_by alertname) | Webhook HMAC signing needs a newer Grafana; verified live end to end | keep 11.3 with a bearer token |
+| 2026-12-26 | Discovery ranking: steady-noise demotion, burst detection over 20 slices, error signatures; ordered keys, not a weighted score | Stale or background noise outranked the incident when every request failed in one service; ordered keys need no tuned weights and explain themselves | weighted score; message frequency over the whole window (counts noise too) |
+| 2026-12-26 | Alert start bounds the burst search (slices up to it, +1), not a ranking key | startsAt lags the onset by the rule's interval/for/threshold; post-alert errors are consequences; API incidents have none | rank by distance to startsAt |
+| 2026-12-26 | Eval case J (steady two-service noise + payment burst) | Fails with the old ranking, passes with the new; guards the change in every `go test` | unit tests only |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |

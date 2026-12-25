@@ -1,0 +1,738 @@
+{
+  "id": "J",
+  "title": "Checkouts failing",
+  "description": "Customers report card payments failing in the last few minutes. The error dashboard always shows some inventory probe errors.",
+  "source": "synthetic: a health probe failing in two services all window long (steady noise) plus a short burst of payment acquirer timeouts",
+  "services": [
+    "order-service",
+    "payment-service",
+    "inventory-service"
+  ],
+  "logs": [
+    {
+      "us": 0,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-00"
+      }
+    },
+    {
+      "us": 200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 1 of 5 failed",
+        "request_id": "probe-00"
+      }
+    },
+    {
+      "us": 400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-00",
+        "status": 503
+      }
+    },
+    {
+      "us": 15000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-01"
+      }
+    },
+    {
+      "us": 15000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 2 of 5 failed",
+        "request_id": "probe-01"
+      }
+    },
+    {
+      "us": 15000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-01",
+        "status": 503
+      }
+    },
+    {
+      "us": 30000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-02"
+      }
+    },
+    {
+      "us": 30000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 3 of 5 failed",
+        "request_id": "probe-02"
+      }
+    },
+    {
+      "us": 30000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-02",
+        "status": 503
+      }
+    },
+    {
+      "us": 45000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-03"
+      }
+    },
+    {
+      "us": 45000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 4 of 5 failed",
+        "request_id": "probe-03"
+      }
+    },
+    {
+      "us": 45000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-03",
+        "status": 503
+      }
+    },
+    {
+      "us": 60000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-04"
+      }
+    },
+    {
+      "us": 60000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 5 of 5 failed",
+        "request_id": "probe-04"
+      }
+    },
+    {
+      "us": 60000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-04",
+        "status": 503
+      }
+    },
+    {
+      "us": 75000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-05"
+      }
+    },
+    {
+      "us": 75000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 1 of 5 failed",
+        "request_id": "probe-05"
+      }
+    },
+    {
+      "us": 75000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-05",
+        "status": 503
+      }
+    },
+    {
+      "us": 90000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-06"
+      }
+    },
+    {
+      "us": 90000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 2 of 5 failed",
+        "request_id": "probe-06"
+      }
+    },
+    {
+      "us": 90000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-06",
+        "status": 503
+      }
+    },
+    {
+      "us": 105000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-07"
+      }
+    },
+    {
+      "us": 105000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 3 of 5 failed",
+        "request_id": "probe-07"
+      }
+    },
+    {
+      "us": 105000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-07",
+        "status": 503
+      }
+    },
+    {
+      "us": 120000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-08"
+      }
+    },
+    {
+      "us": 120000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 4 of 5 failed",
+        "request_id": "probe-08"
+      }
+    },
+    {
+      "us": 120000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-08",
+        "status": 503
+      }
+    },
+    {
+      "us": 135000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-09"
+      }
+    },
+    {
+      "us": 135000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 5 of 5 failed",
+        "request_id": "probe-09"
+      }
+    },
+    {
+      "us": 135000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-09",
+        "status": 503
+      }
+    },
+    {
+      "us": 150000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-10"
+      }
+    },
+    {
+      "us": 150000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 1 of 5 failed",
+        "request_id": "probe-10"
+      }
+    },
+    {
+      "us": 150000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-10",
+        "status": 503
+      }
+    },
+    {
+      "us": 165000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-11"
+      }
+    },
+    {
+      "us": 165000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 2 of 5 failed",
+        "request_id": "probe-11"
+      }
+    },
+    {
+      "us": 165000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-11",
+        "status": 503
+      }
+    },
+    {
+      "us": 180000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-12"
+      }
+    },
+    {
+      "us": 180000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 3 of 5 failed",
+        "request_id": "probe-12"
+      }
+    },
+    {
+      "us": 180000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-12",
+        "status": 503
+      }
+    },
+    {
+      "us": 181000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-01"
+      }
+    },
+    {
+      "us": 181000150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-01",
+        "amount": 4999
+      }
+    },
+    {
+      "us": 181800150,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "card network timeout calling acquirer",
+        "request_id": "req-checkout-01",
+        "error": "dial tcp 10.0.3.7:443: i/o timeout"
+      }
+    },
+    {
+      "us": 181800450,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-01",
+        "error": "payment-service returned 502"
+      }
+    },
+    {
+      "us": 182200000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-02"
+      }
+    },
+    {
+      "us": 182200150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-02",
+        "amount": 4999
+      }
+    },
+    {
+      "us": 183000150,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "card network timeout calling acquirer",
+        "request_id": "req-checkout-02",
+        "error": "dial tcp 10.0.3.8:443: i/o timeout"
+      }
+    },
+    {
+      "us": 183000450,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-02",
+        "error": "payment-service returned 502"
+      }
+    },
+    {
+      "us": 183400000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-03"
+      }
+    },
+    {
+      "us": 183400150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-03",
+        "amount": 4999
+      }
+    },
+    {
+      "us": 184200150,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "card network timeout calling acquirer",
+        "request_id": "req-checkout-03",
+        "error": "dial tcp 10.0.3.9:443: i/o timeout"
+      }
+    },
+    {
+      "us": 184200450,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-03",
+        "error": "payment-service returned 502"
+      }
+    },
+    {
+      "us": 184600000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-04"
+      }
+    },
+    {
+      "us": 184600150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-04",
+        "amount": 4999
+      }
+    },
+    {
+      "us": 185400150,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "card network timeout calling acquirer",
+        "request_id": "req-checkout-04",
+        "error": "dial tcp 10.0.3.10:443: i/o timeout"
+      }
+    },
+    {
+      "us": 185400450,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-04",
+        "error": "payment-service returned 502"
+      }
+    },
+    {
+      "us": 195000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-13"
+      }
+    },
+    {
+      "us": 195000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 4 of 5 failed",
+        "request_id": "probe-13"
+      }
+    },
+    {
+      "us": 195000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-13",
+        "status": 503
+      }
+    },
+    {
+      "us": 210000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-14"
+      }
+    },
+    {
+      "us": 210000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 5 of 5 failed",
+        "request_id": "probe-14"
+      }
+    },
+    {
+      "us": 210000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-14",
+        "status": 503
+      }
+    },
+    {
+      "us": 225000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-15"
+      }
+    },
+    {
+      "us": 225000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 1 of 5 failed",
+        "request_id": "probe-15"
+      }
+    },
+    {
+      "us": 225000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-15",
+        "status": 503
+      }
+    },
+    {
+      "us": 240000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-16"
+      }
+    },
+    {
+      "us": 240000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 2 of 5 failed",
+        "request_id": "probe-16"
+      }
+    },
+    {
+      "us": 240000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-16",
+        "status": 503
+      }
+    },
+    {
+      "us": 255000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-17"
+      }
+    },
+    {
+      "us": 255000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 3 of 5 failed",
+        "request_id": "probe-17"
+      }
+    },
+    {
+      "us": 255000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-17",
+        "status": 503
+      }
+    },
+    {
+      "us": 270000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-18"
+      }
+    },
+    {
+      "us": 270000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 4 of 5 failed",
+        "request_id": "probe-18"
+      }
+    },
+    {
+      "us": 270000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-18",
+        "status": 503
+      }
+    },
+    {
+      "us": 285000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-19"
+      }
+    },
+    {
+      "us": 285000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 5 of 5 failed",
+        "request_id": "probe-19"
+      }
+    },
+    {
+      "us": 285000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-19",
+        "status": 503
+      }
+    }
+  ],
+  "expect": {
+    "verdict": "ROOT_CAUSE_IDENTIFIED",
+    "origins": [
+      "payment-service"
+    ],
+    "keyLines": [
+      "card network timeout calling acquirer"
+    ]
+  }
+}

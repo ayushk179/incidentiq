@@ -27,7 +27,7 @@ func TestLoadCases(t *testing.T) {
 			t.Errorf("case %s: source must say real: or synthetic:, got %q", c.ID, c.Source)
 		}
 	}
-	if got := strings.Join(ids, ""); got != "ABCDEFGHI" {
+	if got := strings.Join(ids, ""); got != "ABCDEFGHIJ" {
 		t.Errorf("cases = %s", got)
 	}
 }
@@ -65,7 +65,7 @@ func TestMockBaseline(t *testing.T) {
 		}
 	}
 	md := Markdown("mock", results)
-	if !strings.Contains(md, "**8/9 passed**") {
+	if !strings.Contains(md, "**9/10 passed**") {
 		t.Errorf("summary:\n%s", md)
 	}
 

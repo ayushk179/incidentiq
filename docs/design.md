@@ -64,8 +64,10 @@ reuses the concurrent per-service fetch.
 1. Error lines per service: `{service="x", level="ERROR"}`, budget 1000 lines per service.
 2. Extract `request_id` from the JSON line. Lines without a valid ID (1-128 printable
    characters, no whitespace) are kept as *unattributed* evidence, not dropped.
-3. Rank: most services with errors, then most error lines, then earliest first error, then
-   request ID (deterministic). Take the top N (default 3).
+3. Rank (revised 2026-12-26): not steady noise (signature in ≥ 75% of 20 window slices), then
+   most services with errors, then burst peers (in or next to the densest slice; for alerts
+   the slice is searched up to the alert start), then most error lines, then earliest first
+   error, then request ID. Take the top N (default 3). Details: `docs/architecture.md` §5.1.
 4. Zero errors: no request IDs; the pipeline still runs and the LLM may return
    NO_FAILURE_DETECTED.
 
@@ -73,13 +75,11 @@ The root-cause service may log no error at all (scenario A: payment-service only
 the request ID is discovered through the caller's error, and correlation then fetches every
 line of that request, errors or not.
 
-**Known weakness:** when every candidate has one error in one service, only "earliest
-first" separates them, so stale noise can outrank the incident (pinned in
-`TestDiscoverRealScenarioLines`). Short alert windows keep this rare. Improvements to
-consider later:
-- Weight by error-message frequency in the window (the alerting error is usually the
-  most common message), with noise-like messages (decode/validation, 4xx) down-weighted.
-- Prefer candidates whose errors fall closest to the alert's `startsAt`.
+**Former weakness, addressed 2026-12-26:** when every candidate had one error in one service,
+only "earliest first" separated them, so stale noise could outrank the incident. Without a
+window (unit tests calling `Discover` with no options) the old order still applies, pinned
+in `TestDiscoverRealScenarioLines`. Alert start is used to bound the burst search rather
+than as a ranking key: it lags the onset.
 - Down-weight request IDs whose errors all come from one known-noisy message.
 
 ## Correlation

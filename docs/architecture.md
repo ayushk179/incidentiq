@@ -289,11 +289,24 @@ request. Discovery turns the window into a short list of request IDs worth follo
    in parallel, with a per-query line budget.
 2. **Extract request IDs** from each JSON line. Lines without a valid ID are kept as
    *unattributed* evidence, not discarded.
-3. **Rank** candidates deterministically: number of distinct services with errors for that
-   request (a request failing in several services is more likely the incident than a single
-   noisy service), then number of error lines, then earliest first error, then ID as a
-   tie-break.
-4. **Take the top N** (`DISCOVERY_TOP_N`, default 3).
+3. **Compute time signals** over the window, cut into 20 equal slices:
+   - **Error signature**: the message with variable parts (numbers, UUIDs, hex) replaced, so
+     occurrences of one error compare equal.
+   - **Steady noise**: a signature present in ≥ 75% of the slices is background (a flaky
+     probe, a known recurring error).
+   - **Burst**: the densest slice, if errors concentrate there (≥ 2 lines and ≥ 2× the
+     average). For an alert-triggered incident, only slices up to the alert's start (plus one)
+     are searched: the burst that fired the alert began by then, and errors piling up later are
+     usually consequences (retries, timeouts). Ties go to the slice nearest the alert, or the
+     latest without one.
+4. **Rank** candidates by ordered keys:
+   1. not steady noise;
+   2. more distinct services with errors (failures that propagated);
+   3. burst peers: first error in or next to the burst first, and among those, the signature
+      most in-burst requests share (the burst's dominant failure);
+   4. more error lines; 5. earliest first error; 6. ID.
+5. **Take the top N** (`DISCOVERY_TOP_N`, default 3). Each candidate's signature, steady and
+   burst flags are stored in the report's coverage record, so any choice can be explained.
 
 If the caller supplies a request ID, discovery is skipped. Error lines are still fetched as
 context.
@@ -302,10 +315,20 @@ context.
 (validation failures, client disconnects, one flaky dependency). The incident's requests are
 the ones whose failure propagated. Spread is a cheap, explainable signal for that.
 
-**Known weakness and next steps:** when every candidate failed in exactly one service, ranking
-falls back to "earliest first", which can pick stale noise. Planned improvements: weight by how
-common the error message is in the window, prefer errors closest to the alert's start time, and
-down-weight known-noisy messages. All are local changes to one pure function.
+**Why ordered keys, not a weighted score:** deterministic, no tuned weights, and any ranking
+can be explained in one sentence. The cost is that a stronger key always wins over a weaker
+one, which matches how an engineer triages.
+
+**Why the alert's start time bounds the burst instead of being a ranking key:** `startsAt`
+lags the first errors by the rule's evaluation interval, its `for` duration and threshold, so
+"closest to the alert" favours late consequences over the onset, and API incidents have no
+alert time at all. The burst comes from the data; the alert only says where it can be.
+
+**Remaining limits:** a burst is one slice, so two separate failures in one window rank the
+denser one first (both still appear if they cross services); frequency is counted per
+window, not against a historical baseline, so a new but steady error is treated as noise.
+A baseline from earlier windows is the next step at scale. Covered by unit tests and eval
+case J (steady two-service noise plus a payment burst; fails with the old ranking).
 
 ### 5.2 Fetching: bounded, concurrent, failure-tolerant
 
@@ -568,8 +591,9 @@ but with dozens of services the most relevant lines may not fit. Options, in ord
   timelines.
 
 **4. Discovery quality at high error volume.** In a large system the error stream is noisy all
-the time. Ranking by cross-service spread helps; frequency weighting, proximity to alert start
-and known-noise suppression (§5.1) are the next steps. These change ranking, not architecture.
+the time. Ranking uses cross-service spread, steady-noise demotion and burst detection
+(§5.1); the next step is a per-service baseline from earlier windows, so "unusual for this
+service" replaces "dense in this window". That changes ranking, not architecture.
 
 **5. The queue itself.** Postgres handles a high rate of `SKIP LOCKED` claims, and
 investigations are long and few compared to typical queue workloads, so this is unlikely to be
@@ -639,7 +663,8 @@ tweak. Results so far are in `PROGRESS.md` under Benchmarks.
 - **Request IDs are required** for cross-service reconstruction; systems without propagated IDs
   get per-service error lists only. Trace IDs (OpenTelemetry) would be a drop-in alternative key.
 - **Clock skew** beyond the small tolerance can misorder events across services.
-- **Discovery ranking** can pick stale noise when every candidate fails in one service (§5.1).
+- **Discovery ranking** has no historical baseline: a new error steady across the whole window
+  is treated as noise (§5.1).
 - **Per-process LLM rate limit**; replicas need a shared limiter (§9.2).
 - **Per-investigation log-store concurrency**; no global cap yet (§9.2).
 - **No API authentication** yet (§10).

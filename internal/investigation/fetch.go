@@ -52,6 +52,7 @@ type FetchInput struct {
 	Services   []string
 	RequestID  string // optional; when empty, request IDs are discovered
 	Start, End time.Time
+	Anchor     time.Time // when an alert fired; zero for API incidents
 }
 
 // Trace is the log of one request in one service.
@@ -99,6 +100,7 @@ type DiscoverySummary struct {
 	ErrorLines   int         `json:"errorLines"`
 	Unattributed int         `json:"unattributed"`
 	Truncated    bool        `json:"truncated,omitempty"`
+	Burst        *Burst      `json:"burst,omitempty"`
 }
 
 // ErrNoLogs means every error-line query failed: Loki is effectively
@@ -162,7 +164,7 @@ func (f *Fetcher) Fetch(ctx context.Context, in FetchInput) (*Evidence, error) {
 	if in.RequestID != "" {
 		ev.RequestIDs = []string{in.RequestID}
 	} else {
-		d := Discover(results, f.cfg.TopN)
+		d := Discover(results, DiscoverOptions{TopN: f.cfg.TopN, Start: in.Start, End: in.End, Anchor: in.Anchor})
 		ev.Discovery = &d
 		ev.RequestIDs = d.RequestIDs
 		ev.Coverage.Discovery = &DiscoverySummary{
@@ -170,6 +172,7 @@ func (f *Fetcher) Fetch(ctx context.Context, in FetchInput) (*Evidence, error) {
 			ErrorLines:   d.ErrorLines,
 			Unattributed: len(d.Unattributed),
 			Truncated:    d.Truncated,
+			Burst:        d.Burst,
 		}
 	}
 	if len(ev.RequestIDs) == 0 {

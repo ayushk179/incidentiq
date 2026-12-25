@@ -48,13 +48,21 @@ type validation struct {
 	FirstProblems []Problem `json:"firstProblems,omitempty"`
 }
 
-func (p *Processor) Process(ctx context.Context, inc *model.Incident) (*model.InvestigationReport, error) {
+// incidentFetchInput is what an incident asks the fetcher for. An alert's start
+// time anchors the burst search (see DiscoverOptions.Anchor).
+func incidentFetchInput(inc *model.Incident) FetchInput {
 	in := FetchInput{Services: inc.Services, Start: inc.WindowStart, End: inc.WindowEnd}
+	if inc.AlertStartedAt != nil {
+		in.Anchor = *inc.AlertStartedAt
+	}
 	if inc.RequestID != nil {
 		in.RequestID = *inc.RequestID
 	}
+	return in
+}
 
-	ev, err := p.fetcher.Fetch(ctx, in)
+func (p *Processor) Process(ctx context.Context, inc *model.Incident) (*model.InvestigationReport, error) {
+	ev, err := p.fetcher.Fetch(ctx, incidentFetchInput(inc))
 	if err != nil {
 		return nil, fmt.Errorf("fetch logs: %w", err)
 	}
