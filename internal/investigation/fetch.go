@@ -1,0 +1,227 @@
+package investigation
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/ayushk179/incidentiq/internal/loki"
+)
+
+const (
+	// DefaultFetchConcurrency bounds Loki requests in flight per
+	// investigation (not per process; see docs/job-queue.md, deferred).
+	DefaultFetchConcurrency = 4
+
+	// errorLineBudget is the per-service line budget for phase 1. Smaller
+	// than the trace budget: error lines feed ranking and context, and an
+	// error storm should not crowd out the request traces.
+	errorLineBudget = 1000
+)
+
+// LogQuerier is the one Loki operation the fetcher needs; *loki.Client
+// satisfies it, tests use a fake.
+type LogQuerier interface {
+	QueryRange(ctx context.Context, q loki.Query) (loki.Result, error)
+}
+
+type FetchConfig struct {
+	Concurrency int // Loki requests in flight per investigation
+	TopN        int // request IDs to follow when none is supplied
+}
+
+// Fetcher retrieves the logs for one investigation.
+type Fetcher struct {
+	loki LogQuerier
+	cfg  FetchConfig
+}
+
+func NewFetcher(q LogQuerier, cfg FetchConfig) *Fetcher {
+	if cfg.Concurrency < 1 {
+		cfg.Concurrency = DefaultFetchConcurrency
+	}
+	if cfg.TopN < 1 {
+		cfg.TopN = DefaultTopN
+	}
+	return &Fetcher{loki: q, cfg: cfg}
+}
+
+// FetchInput says what to investigate.
+type FetchInput struct {
+	Services   []string
+	RequestID  string // optional; when empty, request IDs are discovered
+	Start, End time.Time
+}
+
+// Trace is the log of one request in one service.
+type Trace struct {
+	Service   string
+	RequestID string
+	Entries   []loki.Entry
+}
+
+// Evidence is everything fetched for one investigation.
+type Evidence struct {
+	// ErrorLines per service (phase 1), including partial results of
+	// failed fetches.
+	ErrorLines map[string][]loki.Entry
+	RequestIDs []string   // followed in phase 2, best first
+	Traces     []Trace    // phase 2, ordered by request rank, then service
+	Discovery  *Discovery // nil when the request ID was supplied
+	Coverage   Coverage
+}
+
+// Coverage records what was actually looked at, stored with the report
+// (log_coverage), so readers can judge the verdict against its inputs.
+type Coverage struct {
+	ErrorFetches []FetchCoverage   `json:"errorFetches"`
+	TraceFetches []FetchCoverage   `json:"traceFetches"`
+	Discovery    *DiscoverySummary `json:"discovery,omitempty"`
+}
+
+// FetchCoverage describes one Loki query.
+type FetchCoverage struct {
+	Service              string `json:"service"`
+	RequestID            string `json:"requestId,omitempty"`
+	Query                string `json:"query"`
+	Lines                int    `json:"lines"`
+	Pages                int    `json:"pages"`
+	Truncated            bool   `json:"truncated,omitempty"`
+	SkippedSameTimestamp bool   `json:"skippedSameTimestamp,omitempty"`
+	Error                string `json:"error,omitempty"`
+	DurationMS           int64  `json:"durationMs"`
+}
+
+// DiscoverySummary is the part of a Discovery worth persisting.
+type DiscoverySummary struct {
+	Candidates   []Candidate `json:"candidates"`
+	ErrorLines   int         `json:"errorLines"`
+	Unattributed int         `json:"unattributed"`
+	Truncated    bool        `json:"truncated,omitempty"`
+}
+
+// ErrNoLogs means every error-line query failed: Loki is effectively
+// unreachable, so the attempt should fail and be retried later rather than
+// produce a report built on nothing.
+var ErrNoLogs = errors.New("no logs could be fetched")
+
+// fetchOutcome is the result of one query, success or not.
+type fetchOutcome struct {
+	query    loki.Query
+	result   loki.Result
+	err      error
+	duration time.Duration
+}
+
+// Fetch runs both phases:
+//
+//  1. error lines of every service, concurrently (always: they are context,
+//     and they drive discovery when no request ID is supplied)
+//  2. the full log of each (service, request ID) pair, concurrently, with
+//     no level filter, so a root cause that logged no error is still seen
+//
+// Partial failure: a failed query is recorded in Coverage and its partial
+// entries are kept. Fetch returns an error only if ctx ends or every
+// phase-1 query fails (ErrNoLogs).
+func (f *Fetcher) Fetch(ctx context.Context, in FetchInput) (*Evidence, error) {
+	if len(in.Services) == 0 {
+		return nil, errors.New("fetch: no services")
+	}
+
+	// Phase 1: error lines.
+	errorQueries := make([]loki.Query, len(in.Services))
+	for i, svc := range in.Services {
+		errorQueries[i] = loki.Query{
+			Service: svc, Level: loki.LevelError,
+			Start: in.Start, End: in.End, MaxLines: errorLineBudget,
+		}
+	}
+	phase1 := fanOut(ctx, errorQueries, f.cfg.Concurrency, f.run)
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("fetch error lines: %w", err)
+	}
+
+	ev := &Evidence{ErrorLines: make(map[string][]loki.Entry, len(in.Services))}
+	results := make(map[string]loki.Result, len(in.Services))
+	var errs []error
+	for _, o := range phase1 {
+		ev.ErrorLines[o.query.Service] = o.result.Entries
+		results[o.query.Service] = o.result
+		ev.Coverage.ErrorFetches = append(ev.Coverage.ErrorFetches, coverageOf(o))
+		if o.err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", o.query.Service, o.err))
+		}
+	}
+	if len(errs) == len(phase1) {
+		return nil, fmt.Errorf("fetch: all %d error-line queries failed: %w: %w",
+			len(phase1), ErrNoLogs, errors.Join(errs...))
+	}
+
+	// Which requests to follow.
+	if in.RequestID != "" {
+		ev.RequestIDs = []string{in.RequestID}
+	} else {
+		d := Discover(results, f.cfg.TopN)
+		ev.Discovery = &d
+		ev.RequestIDs = d.RequestIDs
+		ev.Coverage.Discovery = &DiscoverySummary{
+			Candidates:   d.Candidates,
+			ErrorLines:   d.ErrorLines,
+			Unattributed: len(d.Unattributed),
+			Truncated:    d.Truncated,
+		}
+	}
+	if len(ev.RequestIDs) == 0 {
+		return ev, nil // no errors anywhere: nothing to trace
+	}
+
+	// Phase 2: request traces, best-ranked request first.
+	var traceQueries []loki.Query
+	for _, id := range ev.RequestIDs {
+		for _, svc := range in.Services {
+			traceQueries = append(traceQueries, loki.Query{
+				Service: svc, RequestID: id, Start: in.Start, End: in.End,
+			})
+		}
+	}
+	phase2 := fanOut(ctx, traceQueries, f.cfg.Concurrency, f.run)
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("fetch traces: %w", err)
+	}
+	for _, o := range phase2 {
+		ev.Traces = append(ev.Traces, Trace{
+			Service: o.query.Service, RequestID: o.query.RequestID, Entries: o.result.Entries,
+		})
+		ev.Coverage.TraceFetches = append(ev.Coverage.TraceFetches, coverageOf(o))
+	}
+	return ev, nil
+}
+
+// run executes one query; it is the fn passed to fanOut.
+func (f *Fetcher) run(ctx context.Context, q loki.Query) fetchOutcome {
+	start := time.Now()
+	res, err := f.loki.QueryRange(ctx, q)
+	return fetchOutcome{query: q, result: res, err: err, duration: time.Since(start)}
+}
+
+func coverageOf(o fetchOutcome) FetchCoverage {
+	c := FetchCoverage{
+		Service:              o.query.Service,
+		RequestID:            o.query.RequestID,
+		Query:                o.result.Query,
+		Lines:                len(o.result.Entries),
+		Pages:                o.result.Pages,
+		Truncated:            o.result.Truncated,
+		SkippedSameTimestamp: o.result.SkippedSameTimestamp,
+		DurationMS:           o.duration.Milliseconds(),
+	}
+	if c.Query == "" {
+		// The client failed before building a result; record the intended query.
+		c.Query, _ = o.query.LogQL()
+	}
+	if o.err != nil {
+		c.Error = o.err.Error()
+	}
+	return c
+}

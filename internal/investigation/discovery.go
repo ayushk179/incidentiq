@@ -32,12 +32,12 @@ const (
 // Candidate is one request ID seen in error lines, with the evidence used
 // to rank it.
 type Candidate struct {
-	RequestID         string
-	Services          []string // services that logged an error for it, sorted
-	ErrorCount        int
-	FirstErrorAt      time.Time
-	FirstErrorService string
-	FirstErrorMsg     string
+	RequestID         string    `json:"requestId"`
+	Services          []string  `json:"services"` // that logged an error for it, sorted
+	ErrorCount        int       `json:"errorCount"`
+	FirstErrorAt      time.Time `json:"firstErrorAt"`
+	FirstErrorService string    `json:"firstErrorService"`
+	FirstErrorMsg     string    `json:"firstErrorMsg"`
 }
 
 // Discovery is the outcome of request-ID discovery.

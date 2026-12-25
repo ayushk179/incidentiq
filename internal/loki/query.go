@@ -31,6 +31,10 @@ type Query struct {
 	Contains  []string  // optional: substrings every line must contain
 	Start     time.Time // inclusive
 	End       time.Time // exclusive
+
+	// MaxLines overrides the client's line budget for this query; 0 keeps
+	// the client default. Not part of the LogQL.
+	MaxLines int
 }
 
 // LogQL renders the query, for example:

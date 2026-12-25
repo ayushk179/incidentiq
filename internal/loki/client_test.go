@@ -535,3 +535,25 @@ func TestParseRetryAfter(t *testing.T) {
 		}
 	}
 }
+
+func TestQueryRangePerQueryLineBudget(t *testing.T) {
+	t.Parallel()
+	f := &fakeLoki{}
+	for i := range 10 {
+		f.add(int64(i+1), payment, fmt.Sprintf("l%d", i))
+	}
+	c := newTestClient(serve(t, f), nil) // client budget: 100
+
+	q := testQuery
+	q.MaxLines = 3
+	res, err := c.QueryRange(context.Background(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Entries) != 3 || !res.Truncated {
+		t.Errorf("lines=%d truncated=%v, want 3 and true (query budget overrides client's)", len(res.Entries), res.Truncated)
+	}
+	if strings.Contains(res.Query, "3") {
+		t.Errorf("MaxLines must not leak into LogQL: %s", res.Query)
+	}
+}

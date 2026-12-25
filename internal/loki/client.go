@@ -147,7 +147,11 @@ func (c *Client) QueryRange(ctx context.Context, q Query) (Result, error) {
 		return Result{}, err
 	}
 	res := Result{Query: logql}
-	if err := c.collect(ctx, logql, q.Start, q.End, &res); err != nil && !errors.Is(err, errBudgetReached) {
+	budget := c.cfg.MaxLines
+	if q.MaxLines > 0 {
+		budget = q.MaxLines
+	}
+	if err := c.collect(ctx, logql, q.Start, q.End, budget, &res); err != nil && !errors.Is(err, errBudgetReached) {
 		return res, err
 	}
 	return res, nil
@@ -171,7 +175,7 @@ var errBudgetReached = errors.New("line budget reached")
 // nothing was cut, so the page is complete. So a full page is never
 // trusted; the window is halved and each half fetched, earlier half first.
 // Halves don't overlap, so no deduplication is needed.
-func (c *Client) collect(ctx context.Context, logql string, start, end time.Time, res *Result) error {
+func (c *Client) collect(ctx context.Context, logql string, start, end time.Time, budget int, res *Result) error {
 	page, err := c.fetchPage(ctx, logql, start, end, c.cfg.PageSize)
 	if err != nil {
 		return err
@@ -179,7 +183,7 @@ func (c *Client) collect(ctx context.Context, logql string, start, end time.Time
 	res.Pages++
 
 	if len(page) < c.cfg.PageSize {
-		return res.add(page, c.cfg.MaxLines) // complete: nothing was cut
+		return res.add(page, budget) // complete: nothing was cut
 	}
 
 	span := end.Sub(start)
@@ -188,17 +192,17 @@ func (c *Client) collect(ctx context.Context, logql string, start, end time.Time
 		// timestamp and the window cannot be split further. Keep what we
 		// got and record that lines may be missing.
 		res.SkippedSameTimestamp = true
-		return res.add(page, c.cfg.MaxLines)
+		return res.add(page, budget)
 	}
 
 	// Full page: discard it and split. Lines are kept only from complete
 	// (non-full) pages, so their order and completeness never depend on how
 	// Loki chose to truncate.
 	mid := start.Add(span / 2)
-	if err := c.collect(ctx, logql, start, mid, res); err != nil {
+	if err := c.collect(ctx, logql, start, mid, budget, res); err != nil {
 		return err
 	}
-	return c.collect(ctx, logql, mid, end, res)
+	return c.collect(ctx, logql, mid, end, budget, res)
 }
 
 // add appends entries until the budget is used up. It returns
