@@ -55,7 +55,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [ ] Failure tests (timeouts, Loki down, rate limits, malformed output, restart)
 - [ ] Benchmarks: sequential vs concurrent fetch, correlation (record real numbers)
 - [x] Dockerfile + full `docker compose up --build` (distroless nonroot, 23.8 MB; `make deps` for local dev)
-- [~] GitHub Actions: build, test, race, vet, lint (workflow written; first run pending)
+- [x] GitHub Actions: build, test, race, vet, lint (first run green: lint, test incl. testcontainers, docker)
 - [ ] README, architecture.md, api.md
 
 ---
