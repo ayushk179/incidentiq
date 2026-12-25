@@ -389,3 +389,144 @@ func TestFetchInputAnchorsAlerts(t *testing.T) {
 		t.Errorf("API incident anchor = %v, want none", got)
 	}
 }
+
+// baselineOf builds a baseline over the hour before t0 from lines per
+// service; minute m of the baseline is t0 - 60m + m.
+func baselineOf(m map[string][]loki.Entry, truncated ...string) *BaselineInput {
+	b := &BaselineInput{Start: t0.Add(-time.Hour), End: t0, ByService: map[string]loki.Result{}}
+	for svc, es := range m {
+		b.ByService[svc] = loki.Result{Entries: es, Truncated: slices.Contains(truncated, svc)}
+	}
+	return b
+}
+
+// beforeLine is an error line at minute m of the baseline hour.
+func beforeLine(m int, reqID, msg string) loki.Entry {
+	return errLine(-3600+m*60, reqID, msg)
+}
+
+func TestDiscoverBaseline(t *testing.T) {
+	t.Parallel()
+
+	// The deploy case: from the window's start, every checkout fails with
+	// a new error (steady across the window, so in-window signals call it
+	// noise). A probe that failed all through the previous hour clusters
+	// at minute 12, which in-window signals call the burst.
+	deploy := map[string][]loki.Entry{"checkout": nil}
+	for m := range 20 {
+		deploy["checkout"] = append(deploy["checkout"], minLine(m, 30, fmt.Sprintf("new-%02d", m), "nil map write in pricing"))
+	}
+	for i := range 6 {
+		deploy["checkout"] = append(deploy["checkout"], minLine(12, i, fmt.Sprintf("probe-%d", i), "health probe failed"))
+	}
+	var probesBefore []loki.Entry
+	for m := range 60 {
+		probesBefore = append(probesBefore, beforeLine(m, fmt.Sprintf("old-probe-%02d", m), "health probe failed"))
+	}
+
+	// A known error that surges (2 an hour before, 12 an hour now) against
+	// one at its usual rate (60 an hour before and now).
+	surge := map[string][]loki.Entry{"checkout": nil}
+	for i := range 4 {
+		surge["checkout"] = append(surge["checkout"], minLine(5*i, 0, fmt.Sprintf("surge-%d", i), "payment declined"))
+	}
+	for m := range 20 {
+		surge["checkout"] = append(surge["checkout"], minLine(m, 1, fmt.Sprintf("usual-%02d", m), "cache miss storm"))
+	}
+	surgeBefore := []loki.Entry{beforeLine(10, "b1", "payment declined"), beforeLine(40, "b2", "payment declined")}
+	for m := range 60 {
+		surgeBefore = append(surgeBefore, beforeLine(m, fmt.Sprintf("b-usual-%02d", m), "cache miss storm"))
+	}
+
+	tests := []struct {
+		name      string
+		in        map[string][]loki.Entry
+		baseline  *BaselineInput
+		want      []string
+		wantFirst string // novelty of the top candidate
+	}{
+		{"deploy, no baseline: the new error looks steady and loses to the probe burst", deploy,
+			nil, []string{"probe-0", "probe-1", "probe-2"}, ""},
+		{"deploy, with baseline: the new error wins; the known probe is noise", deploy,
+			baselineOf(map[string][]loki.Entry{"checkout": probesBefore}), []string{"new-00", "new-01", "new-02"}, NoveltyNew},
+		{"a surging known error beats one at its usual rate", surge,
+			baselineOf(map[string][]loki.Entry{"checkout": surgeBefore}), []string{"surge-0", "surge-1", "surge-2"}, NoveltySurge},
+		{"a new error beats an earlier surging one", map[string][]loki.Entry{"checkout": {
+			minLine(1, 0, "surge-1", "payment declined"), minLine(2, 0, "surge-2", "payment declined"),
+			minLine(3, 0, "surge-3", "payment declined"), minLine(4, 0, "surge-4", "payment declined"),
+			minLine(9, 0, "fresh-1", "ledger write rejected")}},
+			baselineOf(map[string][]loki.Entry{"checkout": surgeBefore[:2]}), []string{"fresh-1", "surge-1", "surge-2"}, NoveltyNew},
+		{"no baseline for this service: in-window signals decide", deploy,
+			baselineOf(map[string][]loki.Entry{"other-service": probesBefore}), []string{"probe-0", "probe-1", "probe-2"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			opts := window20(-1)
+			opts.Baseline = tt.baseline
+			d := Discover(results(tt.in), opts)
+			if !slices.Equal(d.RequestIDs, tt.want) {
+				t.Errorf("requests = %v, want %v", d.RequestIDs, tt.want)
+			}
+			if got := d.Candidates[0].Novelty; got != tt.wantFirst {
+				t.Errorf("top novelty = %q, want %q", got, tt.wantFirst)
+			}
+			// With the probe known, its cluster is not "the burst": the
+			// burst is looked for among non-background lines only.
+			if tt.wantFirst == NoveltyNew && d.Burst != nil {
+				t.Errorf("burst = %+v, want none (only background clustered)", d.Burst)
+			}
+		})
+	}
+}
+
+func TestBaselineNovelty(t *testing.T) {
+	t.Parallel()
+	// n window lines of "boom" over the 20-minute window (n=1: 3 an hour).
+	window := func(n int) map[string][]loki.Entry {
+		var es []loki.Entry
+		for i := range n {
+			es = append(es, minLine(i%20, i/20, fmt.Sprintf("r%02d", i), "boom"))
+		}
+		return map[string][]loki.Entry{"svc": es}
+	}
+	tests := []struct {
+		name     string
+		baseline *BaselineInput
+		now      int // window lines; 0 means 1
+		want     string
+	}{
+		{"never seen before", baselineOf(map[string][]loki.Entry{"svc": {beforeLine(5, "x", "other")}}), 0, NoveltyNew},
+		// Raw: 3/h vs 1/h would be a 3x surge; smoothed (1+1)/h it is 1.5x.
+		{"one hit before is not enough for a surge", baselineOf(map[string][]loki.Entry{"svc": {beforeLine(5, "x", "boom")}}), 0, NoveltyKnown},
+		// Ten hits in the first 10 minutes, then the budget ran out: about
+		// 60/h over the time covered, not 10/h over the full hour. Now 60/h
+		// (20 in 20 minutes) is then usual; against 10/h it would be a surge.
+		{"truncated baseline: rate over the time covered", func() *BaselineInput {
+			var es []loki.Entry
+			for m := range 10 {
+				es = append(es, beforeLine(m, fmt.Sprintf("x%d", m), "boom"))
+			}
+			return baselineOf(map[string][]loki.Entry{"svc": es}, "svc")
+		}(), 20, NoveltyKnown},
+		{"the same baseline, not truncated: a surge", func() *BaselineInput {
+			var es []loki.Entry
+			for m := range 10 {
+				es = append(es, beforeLine(m, fmt.Sprintf("x%d", m), "boom"))
+			}
+			return baselineOf(map[string][]loki.Entry{"svc": es})
+		}(), 20, NoveltySurge},
+		{"same message with different numbers is the same error", baselineOf(map[string][]loki.Entry{"svc": {
+			beforeLine(5, "x", "boom"), beforeLine(6, "y", "boom"), beforeLine(7, "z", "boom")}}), 0, NoveltyKnown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			opts := window20(-1)
+			opts.Baseline = tt.baseline
+			if got := Discover(results(window(max(tt.now, 1))), opts).Candidates[0].Novelty; got != tt.want {
+				t.Errorf("novelty = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

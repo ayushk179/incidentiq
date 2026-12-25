@@ -190,6 +190,7 @@ Invalid values stop the process at startup with a clear message. Secrets are nev
 | `LLM_MAX_OUTPUT_TOKENS` | `8192` | Output cap, including reasoning |
 | `LLM_MAX_EVIDENCE_CHARS` | `48000` | Evidence budget per investigation |
 | `LLM_MAX_LINE_CHARS` | `1000` | Longer lines are cut |
+| `BASELINE_WINDOW` | `1h` | Error lines read before the window to tell new errors from a service's usual ones; `0` turns it off |
 | **Authentication** | | |
 | `API_KEYS` | — | Required. `client:sha256hex` pairs, comma-separated; `make dev-key` or `go run ./cmd/apikey -client <name>` |
 | `API_AUTH_DISABLED` | `false` | `true` turns authentication off (local experiments only; logged as a warning) |

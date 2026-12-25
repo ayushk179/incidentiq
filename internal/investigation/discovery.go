@@ -6,6 +6,7 @@ package investigation
 import (
 	"cmp"
 	"encoding/json"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -39,13 +40,43 @@ const (
 
 	// maxSignatureLen bounds a signature kept in the coverage record.
 	maxSignatureLen = 200
+
+	// surgeRatio: a signature already seen in the baseline counts as a
+	// surge when its rate in the window is at least this many times its
+	// baseline rate; below it, the error is this service's normal noise.
+	surgeRatio = 3.0
+
+	// minBaselineCover: a truncated baseline's rate is computed over the
+	// time its lines actually cover, but never less than this, so that a
+	// few lines at the very start do not imply an enormous rate.
+	minBaselineCover = time.Minute
 )
+
+// Novelty of an error signature compared with the baseline.
+const (
+	NoveltyNew   = "new"   // not seen in the baseline at all
+	NoveltySurge = "surge" // seen, but now at >= surgeRatio times the rate
+	NoveltyKnown = "known" // seen at a similar rate: this service's background
+)
+
+// BaselineInput is the error lines of a reference period just before the
+// window, per service. A service whose baseline fetch failed is absent:
+// its candidates get no novelty and fall back to in-window signals.
+type BaselineInput struct {
+	Start, End time.Time
+	ByService  map[string]loki.Result
+}
 
 // DiscoverOptions configures Discover. With a zero window, the time-based
 // signals (burst, steady noise) are off and ranking is by counts only.
 type DiscoverOptions struct {
 	TopN       int
 	Start, End time.Time // the investigation window
+	// Baseline, when set, says what was normal before the window: errors
+	// that were already happening at a similar rate are background noise,
+	// errors that are new or surging are what changed.
+	Baseline *BaselineInput
+
 	// Anchor, when set, is when an alert fired. The burst that caused it
 	// began at or before it, so the burst is searched for there; errors
 	// that pile up afterwards are usually its consequences (retries,
@@ -75,6 +106,32 @@ type Candidate struct {
 	Steady     bool   `json:"steady,omitempty"`     // signature spread across the window: background noise
 	InBurst    bool   `json:"inBurst,omitempty"`    // first error in or next to the burst
 	BurstPeers int    `json:"burstPeers,omitempty"` // in-burst requests sharing the signature, itself included; 0 outside
+
+	// Against the baseline (empty when there is none for its service).
+	Novelty         string  `json:"novelty,omitempty"`         // new | surge | known
+	WindowPerHour   float64 `json:"windowPerHour,omitempty"`   // its signature's rate in the window, in its first service
+	BaselinePerHour float64 `json:"baselinePerHour,omitempty"` // the same before the window (raw, unsmoothed)
+}
+
+// noise: background errors, ranked last. With a baseline for its service,
+// that means "known" (as frequent before the window as in it); without
+// one, the in-window guess "steady" (spread across the whole window).
+func (c Candidate) noise() bool {
+	if c.Novelty != "" {
+		return c.Novelty == NoveltyKnown
+	}
+	return c.Steady
+}
+
+// noveltyRank: new first, then surging, then everything else.
+func (c Candidate) noveltyRank() int {
+	switch c.Novelty {
+	case NoveltyNew:
+		return 0
+	case NoveltySurge:
+		return 1
+	}
+	return 2
 }
 
 // Discovery is the outcome of request-ID discovery.
@@ -104,18 +161,20 @@ type Discovery struct {
 //
 // Ranking is by ordered keys, not a weighted score: deterministic, no
 // tuned weights, and any order can be explained in a sentence.
-//  1. not steady noise: an error signature present across most of the
-//     window is background (a flaky check, a known recurring error)
+//  1. not noise: with a baseline, an error as frequent before the window
+//     as in it is this service's background; without one, an error spread
+//     across the whole window probably is (see Candidate.noise)
 //  2. more services with errors: a failure crossing services is the
 //     cascading kind we investigate
-//  3. burst peers: requests whose first error is in or next to the burst
+//  3. new, then surging, errors: what changed when the incident began
+//  4. burst peers: requests whose first error is in or next to the burst
 //     (where errors concentrate) come first, and among them those whose
 //     signature more in-burst requests share, the burst's dominant
 //     failure. Peers are 0 outside the burst: frequency there is as
 //     likely to be noise, so it is not counted.
-//  4. more error lines
-//  5. earliest first error
-//  6. request ID, alphabetically
+//  5. more error lines
+//  6. earliest first error
+//  7. request ID, alphabetically
 func Discover(errorsByService map[string]loki.Result, opts DiscoverOptions) Discovery {
 	topN := opts.TopN
 	if topN <= 0 {
@@ -123,6 +182,7 @@ func Discover(errorsByService map[string]loki.Result, opts DiscoverOptions) Disc
 	}
 	type line struct {
 		at        time.Time
+		service   string
 		signature string // empty for unattributed lines
 	}
 	var lines []line
@@ -148,10 +208,10 @@ func Discover(errorsByService map[string]loki.Result, opts DiscoverOptions) Disc
 			id, msg, ok := parseErrorLine(e.Line)
 			if !ok {
 				d.Unattributed = append(d.Unattributed, e)
-				lines = append(lines, line{at: e.Timestamp})
+				lines = append(lines, line{at: e.Timestamp, service: svc})
 				continue
 			}
-			lines = append(lines, line{at: e.Timestamp, signature: Signature(msg)})
+			lines = append(lines, line{at: e.Timestamp, service: svc, signature: Signature(msg)})
 
 			c, seen := byID[id]
 			if !seen {
@@ -179,13 +239,54 @@ func Discover(errorsByService map[string]loki.Result, opts DiscoverOptions) Disc
 		candidates = append(candidates, *c)
 	}
 
+	// Novelty against the baseline, first: the burst below must be found
+	// among lines that are not this service's background, or a noisy
+	// probe that happens to cluster would decide where "the burst" is.
+	known := make(map[sigKey]bool)
+	if opts.Baseline != nil && opts.End.After(opts.Start) {
+		window := opts.End.Sub(opts.Start)
+		inWindow := make(map[sigKey]int)
+		for _, l := range lines {
+			if l.signature != "" {
+				inWindow[sigKey{l.service, l.signature}]++
+			}
+		}
+		before, covered := baselineCounts(opts.Baseline)
+		classify := func(k sigKey) (novelty string, nowRate, beforeRate float64) {
+			cover, ok := covered[k.service]
+			if !ok {
+				return "", 0, 0 // no baseline for this service
+			}
+			nowRate, beforeRate = perHour(inWindow[k], window), perHour(before[k], cover)
+			switch {
+			case before[k] == 0:
+				return NoveltyNew, nowRate, beforeRate
+			// Smoothed (+1): one baseline hit must not make any rate a surge.
+			case nowRate >= surgeRatio*perHour(before[k]+1, cover):
+				return NoveltySurge, nowRate, beforeRate
+			}
+			return NoveltyKnown, nowRate, beforeRate
+		}
+		for k := range inWindow {
+			if n, _, _ := classify(k); n == NoveltyKnown {
+				known[k] = true
+			}
+		}
+		for i := range candidates {
+			c := &candidates[i]
+			c.Novelty, c.WindowPerHour, c.BaselinePerHour = classify(sigKey{c.FirstErrorService, c.Signature})
+		}
+	}
+
 	// Time-based signals, when the window is known.
 	if b := newBuckets(opts.Start, opts.End); b != nil {
 		counts := make([]int, burstBuckets)
 		sigBuckets := make(map[string]map[int]struct{})
 		for _, l := range lines {
 			i := b.index(l.at)
-			counts[i]++
+			if !known[sigKey{l.service, l.signature}] {
+				counts[i]++ // the burst is looked for among non-background lines
+			}
 			if l.signature != "" {
 				if sigBuckets[l.signature] == nil {
 					sigBuckets[l.signature] = make(map[int]struct{})
@@ -218,8 +319,9 @@ func Discover(errorsByService map[string]loki.Result, opts DiscoverOptions) Disc
 
 	slices.SortFunc(candidates, func(a, b Candidate) int {
 		return cmp.Or(
-			cmpBool(!a.Steady, !b.Steady),                 // noise last
+			cmpBool(!a.noise(), !b.noise()),               // background noise last
 			cmp.Compare(len(b.Services), len(a.Services)), // more services first
+			cmp.Compare(a.noveltyRank(), b.noveltyRank()), // new, then surging
 			cmp.Compare(b.BurstPeers, a.BurstPeers),       // in the burst, dominant failure first
 			cmp.Compare(b.ErrorCount, a.ErrorCount),       // more errors first
 			a.FirstErrorAt.Compare(b.FirstErrorAt),        // earlier first
@@ -372,4 +474,51 @@ func truncateSignature(s string) string {
 		s = s[:len(s)-1]
 	}
 	return s
+}
+
+type sigKey struct{ service, signature string }
+
+// baselineCounts counts error signatures per service in the baseline, and
+// how long each service's baseline covers. Request IDs do not matter
+// here: any error line with a message counts.
+func baselineCounts(b *BaselineInput) (map[sigKey]int, map[string]time.Duration) {
+	counts := make(map[sigKey]int)
+	covered := make(map[string]time.Duration, len(b.ByService))
+	full := b.End.Sub(b.Start)
+	if full <= 0 {
+		return counts, covered
+	}
+	for svc, res := range b.ByService {
+		cover := full
+		if res.Truncated && len(res.Entries) > 0 {
+			// The budget ran out: only the start of the period was read
+			// (lines come oldest first), so the rate is over that part.
+			cover = min(max(res.Entries[len(res.Entries)-1].Timestamp.Sub(b.Start), minBaselineCover), full)
+		}
+		covered[svc] = cover
+		for _, e := range res.Entries {
+			if msg, ok := parseMsg(e.Line); ok {
+				counts[sigKey{svc, Signature(msg)}]++
+			}
+		}
+	}
+	return counts, covered
+}
+
+func perHour(n int, d time.Duration) float64 {
+	if d <= 0 {
+		return 0
+	}
+	return math.Round(float64(n)/d.Hours()*10) / 10
+}
+
+// parseMsg extracts the message of a JSON log line.
+func parseMsg(line string) (string, bool) {
+	var l struct {
+		Msg string `json:"msg"`
+	}
+	if err := json.Unmarshal([]byte(line), &l); err != nil || l.Msg == "" {
+		return "", false
+	}
+	return l.Msg, true
 }

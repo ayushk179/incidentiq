@@ -294,23 +294,32 @@ request. Discovery turns the window into a short list of request IDs worth follo
    in parallel, with a per-query line budget.
 2. **Extract request IDs** from each JSON line. Lines without a valid ID are kept as
    *unattributed* evidence, not discarded.
-3. **Compute time signals** over the window, cut into 20 equal slices:
+3. **Compare with the baseline**: the same error-line query for the hour before the window
+   (`BASELINE_WINDOW`, fetched in the same concurrent batch, so no added latency). Per service
+   and signature: **new** (absent before), **surge** (≥ 3× the earlier rate, smoothed by +1 so
+   one earlier hit cannot make everything a surge) or **known** (the service's usual rate: its
+   background). A truncated baseline's rate is computed over the time its lines cover. A
+   service whose baseline fetch failed gets no novelty and falls back to the in-window signals;
+   the baseline never fails an investigation.
+4. **Compute time signals** over the window, cut into 20 equal slices:
    - **Error signature**: the message with variable parts (numbers, UUIDs, hex) replaced, so
      occurrences of one error compare equal.
    - **Steady noise**: a signature present in ≥ 75% of the slices is background (a flaky
      probe, a known recurring error).
-   - **Burst**: the densest slice, if errors concentrate there (≥ 2 lines and ≥ 2× the
+   - **Burst**: the densest slice, counting only lines that are not known background (a noisy
+     probe that happens to cluster must not decide where the burst is), if errors concentrate there (≥ 2 lines and ≥ 2× the
      average). For an alert-triggered incident, only slices up to the alert's start (plus one)
      are searched: the burst that fired the alert began by then, and errors piling up later are
      usually consequences (retries, timeouts). Ties go to the slice nearest the alert, or the
      latest without one.
-4. **Rank** candidates by ordered keys:
-   1. not steady noise;
+5. **Rank** candidates by ordered keys:
+   1. not noise: *known* against the baseline, or, without one, *steady* in the window;
    2. more distinct services with errors (failures that propagated);
-   3. burst peers: first error in or next to the burst first, and among those, the signature
+   3. new, then surging: what changed when the incident began;
+   4. burst peers: first error in or next to the burst first, and among those, the signature
       most in-burst requests share (the burst's dominant failure);
-   4. more error lines; 5. earliest first error; 6. ID.
-5. **Take the top N** (`DISCOVERY_TOP_N`, default 3). Each candidate's signature, steady and
+   5. more error lines; 6. earliest first error; 7. ID.
+6. **Take the top N** (`DISCOVERY_TOP_N`, default 3). Each candidate's signature, steady and
    burst flags are stored in the report's coverage record, so any choice can be explained.
 
 If the caller supplies a request ID, discovery is skipped. Error lines are still fetched as
@@ -329,11 +338,18 @@ lags the first errors by the rule's evaluation interval, its `for` duration and 
 "closest to the alert" favours late consequences over the onset, and API incidents have no
 alert time at all. The burst comes from the data; the alert only says where it can be.
 
-**Remaining limits:** a burst is one slice, so two separate failures in one window rank the
-denser one first (both still appear if they cross services); frequency is counted per
-window, not against a historical baseline, so a new but steady error is treated as noise.
-A baseline from earlier windows is the next step at scale. Covered by unit tests and eval
-case J (steady two-service noise plus a payment burst; fails with the old ranking).
+**Why a baseline from the log store, not a stored history:** it is stateless and right from
+the first run, with no warm-up and no bias (a history built from investigated windows would
+mostly have seen incidents). In-window signals alone get the commonest bad case wrong: a
+deploy that breaks every request produces a new error spread evenly over the window, which
+looks "steady", hence noise, while a flapping probe that clusters looks like the burst.
+
+**Remaining limits:** an incident already running before the baseline hour looks normal (for
+alert incidents rare: the alert would have fired then); time-of-day patterns (a nightly batch
+error looks new at 02:00) would need "same time yesterday"; a burst is one slice, so of two
+separate failures in one window the denser ranks first. Covered by unit tests and eval cases
+J (steady noise plus a burst) and K (bad deploy plus a flapping probe), each failing with the
+ranking before it.
 
 ### 5.2 Fetching: bounded, concurrent, failure-tolerant
 
@@ -537,6 +553,7 @@ stack runs Prometheus and a provisioned Grafana dashboard (*IncidentIQ* folder).
 | Which stage is slow? | `stage_duration_seconds{stage=fetch\|correlate\|context\|llm}` |
 | Is the model failing, and why? | `llm_requests_total{provider,outcome}`, `llm_request_duration_seconds`, `llm_tokens_total{direction}` |
 | Is the log store healthy? | `loki_requests_total{outcome}`, `loki_request_duration_seconds` |
+| Is ranking getting its baseline? | `discovery_baselines_total{status=ok\|truncated\|partial\|failed\|off}` |
 | Are alerts arriving, are they forged? | `alerts_total{outcome=created\|duplicate\|skipped\|rejected\|invalid\|error}` |
 | API traffic and latency | `http_requests_total{route,method,code}`, `http_request_duration_seconds` |
 | Process health | Go runtime and process collectors |
@@ -656,6 +673,10 @@ the first limit. When it is:
   faster requeue during frequent deploys (both in [`job-queue.md`](job-queue.md)).
 - **Feedback loop.** Let responders mark a report correct or wrong; feed confirmed incidents
   into the evaluation set.
+- **RCA library (idea, out of scope for now).** Match a new incident against past reports by
+  originating service and error signatures ("seen before: root cause X, fixed by Y"), plain
+  Postgres, no embeddings. Depends on the feedback loop: only responder-confirmed reports
+  should be trusted, or one wrong conclusion would reinforce itself.
 - **Tool interface (MCP).** Expose the deterministic operations (trace a request, first-error
   chain, get a report) as read-only tools for interactive assistants, over the same service layer.
 

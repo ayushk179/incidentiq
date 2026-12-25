@@ -33,9 +33,10 @@ type Config struct {
 	LokiTimeout      time.Duration // per HTTP attempt
 	LokiMaxRetries   int
 	LokiPageSize     int
-	LokiMaxLines     int // per query
-	FetchConcurrency int // Loki requests in flight per investigation
-	DiscoveryTopN    int // request IDs followed when none is supplied
+	LokiMaxLines     int           // per query
+	FetchConcurrency int           // Loki requests in flight per investigation
+	DiscoveryTopN    int           // request IDs followed when none is supplied
+	BaselineWindow   time.Duration // error lines read before the window to tell new errors from usual ones; 0 = off
 
 	// ServiceDependencies is the call graph: caller -> services it calls.
 	// Used by correlation, the mock provider, and later alert ingestion.
@@ -167,6 +168,9 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("config: SERVICE_DEPENDENCIES: %w", err)
 	}
 
+	if cfg.BaselineWindow, err = time.ParseDuration(getEnv("BASELINE_WINDOW", "1h")); err != nil || cfg.BaselineWindow < 0 {
+		return nil, fmt.Errorf("config: BASELINE_WINDOW must be a duration >= 0 (0 turns it off)")
+	}
 	cfg.APIKeys, err = parseAPIKeys(os.Getenv("API_KEYS"))
 	if err != nil {
 		return nil, fmt.Errorf("config: API_KEYS: %w", err)
@@ -280,6 +284,7 @@ func (c *Config) LogValue() slog.Value {
 		slog.Int("loki_max_lines", c.LokiMaxLines),
 		slog.Int("fetch_concurrency", c.FetchConcurrency),
 		slog.Int("discovery_top_n", c.DiscoveryTopN),
+		slog.String("baseline_window", c.BaselineWindow.String()),
 		slog.Any("service_dependencies", c.ServiceDependencies),
 		slog.String("llm_provider", c.LLMProvider),
 		slog.String("llm_model", c.LLMModel),

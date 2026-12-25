@@ -68,6 +68,9 @@ reuses the concurrent per-service fetch.
    most services with errors, then burst peers (in or next to the densest slice; for alerts
    the slice is searched up to the alert start), then most error lines, then earliest first
    error, then request ID. Take the top N (default 3). Details: `docs/architecture.md` §5.1.
+   Revised again 2026-12-26: a baseline (error lines of the hour before the window) marks
+   each signature new, surging or known; known replaces steady as noise when available,
+   new/surging ranks after cross-service spread, and known lines are left out of the burst.
 4. Zero errors: no request IDs; the pipeline still runs and the LLM may return
    NO_FAILURE_DETECTED.
 

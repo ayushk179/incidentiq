@@ -1,0 +1,1710 @@
+{
+  "id": "K",
+  "title": "Checkouts failing since the deploy",
+  "description": "Every checkout has failed since this morning's payment deploy. The inventory probe alarm is also flapping, as it often does.",
+  "source": "synthetic: a new payment error spread evenly over the whole window (looks steady) plus a burst of an inventory probe error that also fired all through the previous hour",
+  "services": [
+    "order-service",
+    "payment-service",
+    "inventory-service"
+  ],
+  "logs": [
+    {
+      "us": -3660000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-00"
+      }
+    },
+    {
+      "us": -3659999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 1 of 5 failed",
+        "request_id": "probe-before-00"
+      }
+    },
+    {
+      "us": -3659999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-00",
+        "status": 503
+      }
+    },
+    {
+      "us": -3540000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-01"
+      }
+    },
+    {
+      "us": -3539999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 2 of 5 failed",
+        "request_id": "probe-before-01"
+      }
+    },
+    {
+      "us": -3539999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-01",
+        "status": 503
+      }
+    },
+    {
+      "us": -3420000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-02"
+      }
+    },
+    {
+      "us": -3419999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 3 of 5 failed",
+        "request_id": "probe-before-02"
+      }
+    },
+    {
+      "us": -3419999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-02",
+        "status": 503
+      }
+    },
+    {
+      "us": -3300000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-03"
+      }
+    },
+    {
+      "us": -3299999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 4 of 5 failed",
+        "request_id": "probe-before-03"
+      }
+    },
+    {
+      "us": -3299999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-03",
+        "status": 503
+      }
+    },
+    {
+      "us": -3180000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-04"
+      }
+    },
+    {
+      "us": -3179999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 5 of 5 failed",
+        "request_id": "probe-before-04"
+      }
+    },
+    {
+      "us": -3179999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-04",
+        "status": 503
+      }
+    },
+    {
+      "us": -3060000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-05"
+      }
+    },
+    {
+      "us": -3059999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 1 of 5 failed",
+        "request_id": "probe-before-05"
+      }
+    },
+    {
+      "us": -3059999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-05",
+        "status": 503
+      }
+    },
+    {
+      "us": -2940000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-06"
+      }
+    },
+    {
+      "us": -2939999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 2 of 5 failed",
+        "request_id": "probe-before-06"
+      }
+    },
+    {
+      "us": -2939999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-06",
+        "status": 503
+      }
+    },
+    {
+      "us": -2820000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-07"
+      }
+    },
+    {
+      "us": -2819999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 3 of 5 failed",
+        "request_id": "probe-before-07"
+      }
+    },
+    {
+      "us": -2819999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-07",
+        "status": 503
+      }
+    },
+    {
+      "us": -2700000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-08"
+      }
+    },
+    {
+      "us": -2699999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 4 of 5 failed",
+        "request_id": "probe-before-08"
+      }
+    },
+    {
+      "us": -2699999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-08",
+        "status": 503
+      }
+    },
+    {
+      "us": -2580000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-09"
+      }
+    },
+    {
+      "us": -2579999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 5 of 5 failed",
+        "request_id": "probe-before-09"
+      }
+    },
+    {
+      "us": -2579999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-09",
+        "status": 503
+      }
+    },
+    {
+      "us": -2460000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-10"
+      }
+    },
+    {
+      "us": -2459999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 1 of 5 failed",
+        "request_id": "probe-before-10"
+      }
+    },
+    {
+      "us": -2459999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-10",
+        "status": 503
+      }
+    },
+    {
+      "us": -2340000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-11"
+      }
+    },
+    {
+      "us": -2339999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 2 of 5 failed",
+        "request_id": "probe-before-11"
+      }
+    },
+    {
+      "us": -2339999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-11",
+        "status": 503
+      }
+    },
+    {
+      "us": -2220000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-12"
+      }
+    },
+    {
+      "us": -2219999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 3 of 5 failed",
+        "request_id": "probe-before-12"
+      }
+    },
+    {
+      "us": -2219999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-12",
+        "status": 503
+      }
+    },
+    {
+      "us": -2100000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-13"
+      }
+    },
+    {
+      "us": -2099999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 4 of 5 failed",
+        "request_id": "probe-before-13"
+      }
+    },
+    {
+      "us": -2099999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-13",
+        "status": 503
+      }
+    },
+    {
+      "us": -1980000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-14"
+      }
+    },
+    {
+      "us": -1979999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 5 of 5 failed",
+        "request_id": "probe-before-14"
+      }
+    },
+    {
+      "us": -1979999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-14",
+        "status": 503
+      }
+    },
+    {
+      "us": -1860000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-15"
+      }
+    },
+    {
+      "us": -1859999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 1 of 5 failed",
+        "request_id": "probe-before-15"
+      }
+    },
+    {
+      "us": -1859999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-15",
+        "status": 503
+      }
+    },
+    {
+      "us": -1740000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-16"
+      }
+    },
+    {
+      "us": -1739999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 2 of 5 failed",
+        "request_id": "probe-before-16"
+      }
+    },
+    {
+      "us": -1739999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-16",
+        "status": 503
+      }
+    },
+    {
+      "us": -1620000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-17"
+      }
+    },
+    {
+      "us": -1619999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 3 of 5 failed",
+        "request_id": "probe-before-17"
+      }
+    },
+    {
+      "us": -1619999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-17",
+        "status": 503
+      }
+    },
+    {
+      "us": -1500000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-18"
+      }
+    },
+    {
+      "us": -1499999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 4 of 5 failed",
+        "request_id": "probe-before-18"
+      }
+    },
+    {
+      "us": -1499999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-18",
+        "status": 503
+      }
+    },
+    {
+      "us": -1380000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-19"
+      }
+    },
+    {
+      "us": -1379999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 5 of 5 failed",
+        "request_id": "probe-before-19"
+      }
+    },
+    {
+      "us": -1379999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-19",
+        "status": 503
+      }
+    },
+    {
+      "us": -1260000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-20"
+      }
+    },
+    {
+      "us": -1259999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 1 of 5 failed",
+        "request_id": "probe-before-20"
+      }
+    },
+    {
+      "us": -1259999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-20",
+        "status": 503
+      }
+    },
+    {
+      "us": -1140000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-21"
+      }
+    },
+    {
+      "us": -1139999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 2 of 5 failed",
+        "request_id": "probe-before-21"
+      }
+    },
+    {
+      "us": -1139999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-21",
+        "status": 503
+      }
+    },
+    {
+      "us": -1020000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-22"
+      }
+    },
+    {
+      "us": -1019999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 3 of 5 failed",
+        "request_id": "probe-before-22"
+      }
+    },
+    {
+      "us": -1019999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-22",
+        "status": 503
+      }
+    },
+    {
+      "us": -900000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-23"
+      }
+    },
+    {
+      "us": -899999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 4 of 5 failed",
+        "request_id": "probe-before-23"
+      }
+    },
+    {
+      "us": -899999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-23",
+        "status": 503
+      }
+    },
+    {
+      "us": -780000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-24"
+      }
+    },
+    {
+      "us": -779999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 5 of 5 failed",
+        "request_id": "probe-before-24"
+      }
+    },
+    {
+      "us": -779999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-24",
+        "status": 503
+      }
+    },
+    {
+      "us": -660000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-25"
+      }
+    },
+    {
+      "us": -659999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 1 of 5 failed",
+        "request_id": "probe-before-25"
+      }
+    },
+    {
+      "us": -659999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-25",
+        "status": 503
+      }
+    },
+    {
+      "us": -540000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-26"
+      }
+    },
+    {
+      "us": -539999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 2 of 5 failed",
+        "request_id": "probe-before-26"
+      }
+    },
+    {
+      "us": -539999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-26",
+        "status": 503
+      }
+    },
+    {
+      "us": -420000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-27"
+      }
+    },
+    {
+      "us": -419999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 3 of 5 failed",
+        "request_id": "probe-before-27"
+      }
+    },
+    {
+      "us": -419999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-27",
+        "status": 503
+      }
+    },
+    {
+      "us": -300000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-28"
+      }
+    },
+    {
+      "us": -299999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 4 of 5 failed",
+        "request_id": "probe-before-28"
+      }
+    },
+    {
+      "us": -299999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-28",
+        "status": 503
+      }
+    },
+    {
+      "us": -180000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-before-29"
+      }
+    },
+    {
+      "us": -179999800,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 5 of 5 failed",
+        "request_id": "probe-before-29"
+      }
+    },
+    {
+      "us": -179999600,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-before-29",
+        "status": 503
+      }
+    },
+    {
+      "us": -50000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-01"
+      }
+    },
+    {
+      "us": -49999850,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-01",
+        "amount": 2599
+      }
+    },
+    {
+      "us": -49999100,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-01",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": -49998900,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-01",
+        "error": "payment-service returned 500"
+      }
+    },
+    {
+      "us": -30000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-02"
+      }
+    },
+    {
+      "us": -29999850,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-02",
+        "amount": 2599
+      }
+    },
+    {
+      "us": -29999100,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-02",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": -29998900,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-02",
+        "error": "payment-service returned 500"
+      }
+    },
+    {
+      "us": -10000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-03"
+      }
+    },
+    {
+      "us": -9999850,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-03",
+        "amount": 2599
+      }
+    },
+    {
+      "us": -9999100,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-03",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": -9998900,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-03",
+        "error": "payment-service returned 500"
+      }
+    },
+    {
+      "us": 10000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-04"
+      }
+    },
+    {
+      "us": 10000150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-04",
+        "amount": 2599
+      }
+    },
+    {
+      "us": 10000900,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-04",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": 10001100,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-04",
+        "error": "payment-service returned 500"
+      }
+    },
+    {
+      "us": 30000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-05"
+      }
+    },
+    {
+      "us": 30000150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-05",
+        "amount": 2599
+      }
+    },
+    {
+      "us": 30000900,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-05",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": 30001100,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-05",
+        "error": "payment-service returned 500"
+      }
+    },
+    {
+      "us": 50000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-06"
+      }
+    },
+    {
+      "us": 50000150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-06",
+        "amount": 2599
+      }
+    },
+    {
+      "us": 50000900,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-06",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": 50001100,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-06",
+        "error": "payment-service returned 500"
+      }
+    },
+    {
+      "us": 70000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-07"
+      }
+    },
+    {
+      "us": 70000150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-07",
+        "amount": 2599
+      }
+    },
+    {
+      "us": 70000900,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-07",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": 70001100,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-07",
+        "error": "payment-service returned 500"
+      }
+    },
+    {
+      "us": 90000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-08"
+      }
+    },
+    {
+      "us": 90000150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-08",
+        "amount": 2599
+      }
+    },
+    {
+      "us": 90000900,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-08",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": 90001100,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-08",
+        "error": "payment-service returned 500"
+      }
+    },
+    {
+      "us": 110000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-09"
+      }
+    },
+    {
+      "us": 110000150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-09",
+        "amount": 2599
+      }
+    },
+    {
+      "us": 110000900,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-09",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": 110001100,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-09",
+        "error": "payment-service returned 500"
+      }
+    },
+    {
+      "us": 120000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-00"
+      }
+    },
+    {
+      "us": 120000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 1 of 5 failed",
+        "request_id": "probe-00"
+      }
+    },
+    {
+      "us": 120000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-00",
+        "status": 503
+      }
+    },
+    {
+      "us": 120600000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-01"
+      }
+    },
+    {
+      "us": 120600200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 2 of 5 failed",
+        "request_id": "probe-01"
+      }
+    },
+    {
+      "us": 120600400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-01",
+        "status": 503
+      }
+    },
+    {
+      "us": 121200000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-02"
+      }
+    },
+    {
+      "us": 121200200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 3 of 5 failed",
+        "request_id": "probe-02"
+      }
+    },
+    {
+      "us": 121200400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-02",
+        "status": 503
+      }
+    },
+    {
+      "us": 121800000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-03"
+      }
+    },
+    {
+      "us": 121800200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 4 of 5 failed",
+        "request_id": "probe-03"
+      }
+    },
+    {
+      "us": 121800400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-03",
+        "status": 503
+      }
+    },
+    {
+      "us": 122400000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-04"
+      }
+    },
+    {
+      "us": 122400200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 5 of 5 failed",
+        "request_id": "probe-04"
+      }
+    },
+    {
+      "us": 122400400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-04",
+        "status": 503
+      }
+    },
+    {
+      "us": 123000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-05"
+      }
+    },
+    {
+      "us": 123000200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 1 of 5 failed",
+        "request_id": "probe-05"
+      }
+    },
+    {
+      "us": 123000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-05",
+        "status": 503
+      }
+    },
+    {
+      "us": 123600000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-06"
+      }
+    },
+    {
+      "us": 123600200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 2 of 5 failed",
+        "request_id": "probe-06"
+      }
+    },
+    {
+      "us": 123600400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-06",
+        "status": 503
+      }
+    },
+    {
+      "us": 124200000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory health probe",
+        "request_id": "probe-07"
+      }
+    },
+    {
+      "us": 124200200,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "health probe rejected: dependency check 3 of 5 failed",
+        "request_id": "probe-07"
+      }
+    },
+    {
+      "us": 124200400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory health probe failed",
+        "request_id": "probe-07",
+        "status": 503
+      }
+    },
+    {
+      "us": 130000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-10"
+      }
+    },
+    {
+      "us": 130000150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-10",
+        "amount": 2599
+      }
+    },
+    {
+      "us": 130000900,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-10",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": 130001100,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-10",
+        "error": "payment-service returned 500"
+      }
+    },
+    {
+      "us": 150000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-11"
+      }
+    },
+    {
+      "us": 150000150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-11",
+        "amount": 2599
+      }
+    },
+    {
+      "us": 150000900,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-11",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": 150001100,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-11",
+        "error": "payment-service returned 500"
+      }
+    },
+    {
+      "us": 170000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-12"
+      }
+    },
+    {
+      "us": 170000150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-12",
+        "amount": 2599
+      }
+    },
+    {
+      "us": 170000900,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-12",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": 170001100,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-12",
+        "error": "payment-service returned 500"
+      }
+    },
+    {
+      "us": 190000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-13"
+      }
+    },
+    {
+      "us": 190000150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-13",
+        "amount": 2599
+      }
+    },
+    {
+      "us": 190000900,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-13",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": 190001100,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-13",
+        "error": "payment-service returned 500"
+      }
+    },
+    {
+      "us": 210000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-14"
+      }
+    },
+    {
+      "us": 210000150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-14",
+        "amount": 2599
+      }
+    },
+    {
+      "us": 210000900,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-14",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": 210001100,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-14",
+        "error": "payment-service returned 500"
+      }
+    },
+    {
+      "us": 230000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-15"
+      }
+    },
+    {
+      "us": 230000150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-15",
+        "amount": 2599
+      }
+    },
+    {
+      "us": 230000900,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-15",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": 230001100,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-15",
+        "error": "payment-service returned 500"
+      }
+    },
+    {
+      "us": 250000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-16"
+      }
+    },
+    {
+      "us": 250000150,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "charging card",
+        "request_id": "req-checkout-16",
+        "amount": 2599
+      }
+    },
+    {
+      "us": 250000900,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "nil pointer dereference in fee calculator",
+        "request_id": "req-checkout-16",
+        "build": "2026.12.26-1"
+      }
+    },
+    {
+      "us": 250001100,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-16",
+        "error": "payment-service returned 500"
+      }
+    }
+  ],
+  "expect": {
+    "verdict": "ROOT_CAUSE_IDENTIFIED",
+    "origins": [
+      "payment-service"
+    ],
+    "keyLines": [
+      "nil pointer dereference in fee calculator"
+    ]
+  }
+}

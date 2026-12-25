@@ -281,15 +281,17 @@ func TestProcessorProviderError(t *testing.T) {
 }
 
 type recordingObserver struct {
-	stages []string
-	calls  []string // provider/outcome
-	tokens [2]int
+	stages   []string
+	calls    []string // provider/outcome
+	tokens   [2]int
+	baseline string
 }
 
 func (r *recordingObserver) Stage(stage string, _ time.Duration) { r.stages = append(r.stages, stage) }
 func (r *recordingObserver) LLMCall(provider, outcome string, _ time.Duration) {
 	r.calls = append(r.calls, provider+"/"+outcome)
 }
+func (r *recordingObserver) Baseline(status string) { r.baseline = status }
 func (r *recordingObserver) LLMTokens(_ string, prompt, completion int) {
 	r.tokens[0] += prompt
 	r.tokens[1] += completion

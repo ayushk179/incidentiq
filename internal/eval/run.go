@@ -91,7 +91,9 @@ func runCase(ctx context.Context, p investigation.Provider, c Case, opts Options
 	}
 	rec := &recorder{Provider: p}
 	proc := investigation.NewProcessor(
-		investigation.NewFetcher(logs, investigation.FetchConfig{}),
+		// The hour before each case's window: as in production, errors
+		// already present then are background, new ones are what changed.
+		investigation.NewFetcher(logs, investigation.FetchConfig{BaselineWindow: time.Hour}),
 		investigation.NewCorrelator(opts.Graph, investigation.DefaultSkewTolerance),
 		investigation.NewContextBuilder(opts.Context, opts.Graph),
 		rec, opts.Logger,

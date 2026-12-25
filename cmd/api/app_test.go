@@ -901,6 +901,7 @@ func TestMetrics(t *testing.T) {
 		{`incidentiq_http_requests_total{code="202",method="POST",route="POST /api/v1/incidents"}`, 1},
 		{`incidentiq_http_requests_total{code="200",method="GET",route="GET /api/v1/incidents/{id}"}`, 1},
 		{`incidentiq_alerts_total{outcome="rejected"}`, 1},
+		{`incidentiq_discovery_baselines_total{status="ok"}`, 1}, // BASELINE_WINDOW defaults to 1h
 		{`incidentiq_queue_up`, 1},
 		{`incidentiq_queue_jobs{status="PENDING"}`, 0},
 		{`go_goroutines`, 1},

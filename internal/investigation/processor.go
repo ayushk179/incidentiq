@@ -34,6 +34,7 @@ type Observer interface {
 	Stage(stage string, d time.Duration) // fetch, correlate, context, llm
 	LLMCall(provider, outcome string, d time.Duration)
 	LLMTokens(provider string, prompt, completion int)
+	Baseline(status string) // ok, truncated, partial, failed, off
 }
 
 type noObserver struct{}
@@ -41,6 +42,7 @@ type noObserver struct{}
 func (noObserver) Stage(string, time.Duration)           {}
 func (noObserver) LLMCall(string, string, time.Duration) {}
 func (noObserver) LLMTokens(string, int, int)            {}
+func (noObserver) Baseline(string)                       {}
 
 // WithObserver sets the observer and returns p, for use at construction.
 func (p *Processor) WithObserver(o Observer) *Processor {
@@ -99,6 +101,9 @@ func (p *Processor) Process(ctx context.Context, inc *model.Incident) (*model.In
 	p.observer.Stage("fetch", time.Since(start))
 	if err != nil {
 		return nil, fmt.Errorf("fetch logs: %w", err)
+	}
+	if d := ev.Coverage.Discovery; d != nil && d.Baseline != nil {
+		p.observer.Baseline(d.Baseline.Status)
 	}
 	corr := timed(p.observer, "correlate", func() Correlation { return p.correlator.Correlate(ev) })
 	ai := timed(p.observer, "context", func() AnalysisInput { return p.builder.Build(inc, corr, ev.Coverage) })

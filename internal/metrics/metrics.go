@@ -45,6 +45,8 @@ type Metrics struct {
 	lokiDuration *prometheus.HistogramVec
 
 	alerts *prometheus.CounterVec
+
+	baselines *prometheus.CounterVec
 }
 
 // Buckets in seconds. An investigation spans log fetches and up to two
@@ -100,6 +102,10 @@ func New() *Metrics {
 			Namespace: namespace, Name: "loki_request_duration_seconds",
 			Help: "Log store HTTP request latency by outcome.", Buckets: lokiBuckets,
 		}, []string{"outcome"}),
+		baselines: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace, Name: "discovery_baselines_total",
+			Help: "Discovery baselines by status: ok, truncated, partial, failed, off.",
+		}, []string{"status"}),
 		alerts: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: namespace, Name: "alerts_total",
 			Help: "Alert webhook deliveries by outcome: created, duplicate, skipped, rejected, invalid, error.",
@@ -112,7 +118,7 @@ func New() *Metrics {
 		m.investigations, m.investigationDuration, m.stageDuration,
 		m.llmRequests, m.llmDuration, m.llmTokens,
 		m.lokiRequests, m.lokiDuration,
-		m.alerts,
+		m.alerts, m.baselines,
 	)
 	return m
 }
@@ -149,6 +155,8 @@ func (m *Metrics) LLMTokens(provider string, prompt, completion int) {
 }
 
 func (m *Metrics) Alert(outcome string) { m.alerts.WithLabelValues(outcome).Inc() }
+
+func (m *Metrics) Baseline(status string) { m.baselines.WithLabelValues(status).Inc() }
 
 // --- HTTP server -------------------------------------------------------
 

@@ -377,3 +377,64 @@ func TestCoverageJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestFetchBaseline(t *testing.T) {
+	t.Parallel()
+	isBaseline := func(q loki.Query) bool { return q.End.Equal(t0) }
+	tests := []struct {
+		name       string
+		cfg        FetchConfig
+		reqID      string
+		fail       func(loki.Query) error
+		wantStatus string // "" = no discovery
+		wantQs     int    // baseline queries issued
+	}{
+		{"on", FetchConfig{BaselineWindow: time.Hour}, "", nil, "ok", 3},
+		{"off", FetchConfig{}, "", nil, "off", 0},
+		{"request ID given: no discovery, no baseline", FetchConfig{BaselineWindow: time.Hour}, "reqB", nil, "", 0},
+		{"one service failed", FetchConfig{BaselineWindow: time.Hour}, "", func(q loki.Query) error {
+			if isBaseline(q) && q.Service == "payment-service" {
+				return errors.New("loki 503")
+			}
+			return nil
+		}, "partial", 3},
+		{"all failed: the investigation goes on without it", FetchConfig{BaselineWindow: time.Hour}, "", func(q loki.Query) error {
+			if isBaseline(q) {
+				return errors.New("loki 503")
+			}
+			return nil
+		}, "failed", 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			q := &fakeQuerier{logs: scenarioB(), fail: tt.fail}
+			ev, err := NewFetcher(q, tt.cfg).Fetch(context.Background(), fetchInput(tt.reqID))
+			if err != nil {
+				t.Fatal(err)
+			}
+			n := 0
+			for _, rq := range q.recorded() {
+				if isBaseline(rq) {
+					n++
+					if !rq.Start.Equal(t0.Add(-time.Hour)) || rq.Level != loki.LevelError {
+						t.Errorf("baseline query %+v, want ERROR lines over the hour before", rq)
+					}
+				}
+			}
+			if n != tt.wantQs {
+				t.Errorf("baseline queries = %d, want %d", n, tt.wantQs)
+			}
+			d := ev.Coverage.Discovery
+			switch {
+			case tt.wantStatus == "" && d != nil:
+				t.Error("discovery ran with a request ID")
+			case tt.wantStatus != "" && (d == nil || d.Baseline == nil || d.Baseline.Status != tt.wantStatus):
+				t.Errorf("baseline = %+v, want status %s", d, tt.wantStatus)
+			}
+			if len(ev.Coverage.BaselineFetches) != tt.wantQs {
+				t.Errorf("baseline coverage entries = %d, want %d", len(ev.Coverage.BaselineFetches), tt.wantQs)
+			}
+		})
+	}
+}

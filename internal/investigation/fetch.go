@@ -29,6 +29,10 @@ type LogQuerier interface {
 type FetchConfig struct {
 	Concurrency int // Loki requests in flight per investigation
 	TopN        int // request IDs to follow when none is supplied
+
+	// BaselineWindow: how far before the window to read error lines, to
+	// tell new errors from this service's usual ones. 0 turns it off.
+	BaselineWindow time.Duration
 }
 
 // Fetcher retrieves the logs for one investigation.
@@ -76,9 +80,10 @@ type Evidence struct {
 // Coverage records what was actually looked at, stored with the report
 // (log_coverage), so readers can judge the verdict against its inputs.
 type Coverage struct {
-	ErrorFetches []FetchCoverage   `json:"errorFetches"`
-	TraceFetches []FetchCoverage   `json:"traceFetches"`
-	Discovery    *DiscoverySummary `json:"discovery,omitempty"`
+	ErrorFetches    []FetchCoverage   `json:"errorFetches"`
+	BaselineFetches []FetchCoverage   `json:"baselineFetches,omitempty"`
+	TraceFetches    []FetchCoverage   `json:"traceFetches"`
+	Discovery       *DiscoverySummary `json:"discovery,omitempty"`
 }
 
 // FetchCoverage describes one Loki query.
@@ -96,11 +101,24 @@ type FetchCoverage struct {
 
 // DiscoverySummary is the part of a Discovery worth persisting.
 type DiscoverySummary struct {
-	Candidates   []Candidate `json:"candidates"`
-	ErrorLines   int         `json:"errorLines"`
-	Unattributed int         `json:"unattributed"`
-	Truncated    bool        `json:"truncated,omitempty"`
-	Burst        *Burst      `json:"burst,omitempty"`
+	Candidates   []Candidate      `json:"candidates"`
+	ErrorLines   int              `json:"errorLines"`
+	Unattributed int              `json:"unattributed"`
+	Truncated    bool             `json:"truncated,omitempty"`
+	Burst        *Burst           `json:"burst,omitempty"`
+	Baseline     *BaselineSummary `json:"baseline,omitempty"`
+}
+
+// BaselineSummary records what the baseline was built from.
+type BaselineSummary struct {
+	// Status: ok; truncated (some service hit its line budget: rates use
+	// the time covered); partial (some services failed: their candidates
+	// use in-window signals only); failed (none: ranking as without a
+	// baseline); off (BaselineWindow is 0).
+	Status string    `json:"status"`
+	Start  time.Time `json:"start,omitzero"`
+	End    time.Time `json:"end,omitzero"`
+	Lines  int       `json:"lines"`
 }
 
 // ErrNoLogs means every error-line query failed: Loki is effectively
@@ -131,18 +149,30 @@ func (f *Fetcher) Fetch(ctx context.Context, in FetchInput) (*Evidence, error) {
 		return nil, errors.New("fetch: no services")
 	}
 
-	// Phase 1: error lines.
-	errorQueries := make([]loki.Query, len(in.Services))
+	// Phase 1: error lines, and when discovery will run, the same for the
+	// baseline period just before the window, in the same concurrent
+	// batch so it adds no latency of its own.
+	queries := make([]loki.Query, len(in.Services))
 	for i, svc := range in.Services {
-		errorQueries[i] = loki.Query{
+		queries[i] = loki.Query{
 			Service: svc, Level: loki.LevelError,
 			Start: in.Start, End: in.End, MaxLines: errorLineBudget,
 		}
 	}
-	phase1 := fanOut(ctx, errorQueries, f.cfg.Concurrency, f.run)
+	baselineOn := in.RequestID == "" && f.cfg.BaselineWindow > 0
+	if baselineOn {
+		for _, svc := range in.Services {
+			queries = append(queries, loki.Query{
+				Service: svc, Level: loki.LevelError,
+				Start: in.Start.Add(-f.cfg.BaselineWindow), End: in.Start, MaxLines: errorLineBudget,
+			})
+		}
+	}
+	outcomes := fanOut(ctx, queries, f.cfg.Concurrency, f.run)
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("fetch error lines: %w", err)
 	}
+	phase1, baseline := outcomes[:len(in.Services)], outcomes[len(in.Services):]
 
 	ev := &Evidence{ErrorLines: make(map[string][]loki.Entry, len(in.Services))}
 	results := make(map[string]loki.Result, len(in.Services))
@@ -164,7 +194,15 @@ func (f *Fetcher) Fetch(ctx context.Context, in FetchInput) (*Evidence, error) {
 	if in.RequestID != "" {
 		ev.RequestIDs = []string{in.RequestID}
 	} else {
-		d := Discover(results, DiscoverOptions{TopN: f.cfg.TopN, Start: in.Start, End: in.End, Anchor: in.Anchor})
+		opts := DiscoverOptions{TopN: f.cfg.TopN, Start: in.Start, End: in.End, Anchor: in.Anchor}
+		summary := &BaselineSummary{Status: "off"}
+		if baselineOn {
+			opts.Baseline, summary = f.baselineInput(in, baseline)
+			for _, o := range baseline {
+				ev.Coverage.BaselineFetches = append(ev.Coverage.BaselineFetches, coverageOf(o))
+			}
+		}
+		d := Discover(results, opts)
 		ev.Discovery = &d
 		ev.RequestIDs = d.RequestIDs
 		ev.Coverage.Discovery = &DiscoverySummary{
@@ -173,6 +211,7 @@ func (f *Fetcher) Fetch(ctx context.Context, in FetchInput) (*Evidence, error) {
 			Unattributed: len(d.Unattributed),
 			Truncated:    d.Truncated,
 			Burst:        d.Burst,
+			Baseline:     summary,
 		}
 	}
 	if len(ev.RequestIDs) == 0 {
@@ -227,4 +266,32 @@ func coverageOf(o fetchOutcome) FetchCoverage {
 		c.Error = o.err.Error()
 	}
 	return c
+}
+
+// baselineInput keeps the baseline fetches that succeeded. A failed one is
+// left out rather than used partially: half a baseline would make errors
+// look new that were merely not read. If none succeeded, there is no
+// baseline and ranking uses in-window signals only.
+func (f *Fetcher) baselineInput(in FetchInput, outcomes []fetchOutcome) (*BaselineInput, *BaselineSummary) {
+	b := &BaselineInput{Start: in.Start.Add(-f.cfg.BaselineWindow), End: in.Start, ByService: map[string]loki.Result{}}
+	s := &BaselineSummary{Status: "ok", Start: b.Start, End: b.End}
+	failed := 0
+	for _, o := range outcomes {
+		if o.err != nil {
+			failed++
+			continue
+		}
+		b.ByService[o.query.Service] = o.result
+		s.Lines += len(o.result.Entries)
+		if o.result.Truncated && s.Status == "ok" {
+			s.Status = "truncated"
+		}
+	}
+	switch {
+	case failed == len(outcomes):
+		return nil, &BaselineSummary{Status: "failed", Start: b.Start, End: b.End}
+	case failed > 0:
+		s.Status = "partial"
+	}
+	return b, s
 }

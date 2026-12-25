@@ -212,8 +212,9 @@ func newApp(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) (*app, 
 	}
 	processor := investigation.NewProcessor(
 		investigation.NewFetcher(lokiClient, investigation.FetchConfig{
-			Concurrency: cfg.FetchConcurrency,
-			TopN:        cfg.DiscoveryTopN,
+			Concurrency:    cfg.FetchConcurrency,
+			TopN:           cfg.DiscoveryTopN,
+			BaselineWindow: cfg.BaselineWindow,
 		}),
 		investigation.NewCorrelator(callGraph, investigation.DefaultSkewTolerance),
 		investigation.NewContextBuilder(investigation.ContextConfig{
