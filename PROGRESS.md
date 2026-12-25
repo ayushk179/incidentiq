@@ -54,8 +54,8 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 ## Phase 5 — Testing and deployment
 - [ ] Failure tests (timeouts, Loki down, rate limits, malformed output, restart)
 - [ ] Benchmarks: sequential vs concurrent fetch, correlation (record real numbers)
-- [ ] Dockerfile + full `docker compose up --build`
-- [ ] GitHub Actions: build, test, race, vet, lint
+- [x] Dockerfile + full `docker compose up --build` (distroless nonroot, 23.8 MB; `make deps` for local dev)
+- [~] GitHub Actions: build, test, race, vet, lint (workflow written; first run pending)
 - [ ] README, architecture.md, api.md
 
 ---
@@ -101,6 +101,10 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-25 | Eval harness runs the real pipeline on case files with a fake Loki; deterministic scoring (verdict, origin, key line cited), no LLM judge | Measures the whole system, not just the model; reproducible and free to re-score | LLM-as-judge; unit tests on the provider only |
 | 2026-12-25 | Prompt states per-service error-line counts, including zeros | Eval case I: with zero lines, the model could not tell "searched, nothing wrong" from "collected nothing" | leave empty evidence unexplained |
 | 2026-12-25 | Keep gemini-3.6-flash as default after one eval run each | Both models answered every case they completed correctly; Hydrogen timed out on B and needed 6 retries in 15 requests; one run is too small to call quality | switch to gemini-4-hydrogen |
+| 2026-12-25 | API image: multi-stage, CGO_ENABLED=0 static binary on distroless static nonroot | CA certs for Gemini TLS, non-root, no shell; migrations embedded so only the binary is copied | alpine runtime (shell, larger); scratch (no CA certs) |
+| 2026-12-25 | .dockerignore excludes .env and key files | The Gemini key must never land in an image layer | rely on not copying them |
+| 2026-12-25 | API in compose by default; `make deps` starts the rest for `make run` | `docker compose up --build` is the one-command demo; local dev keeps fast go run | compose profile for the API |
+| 2026-12-25 | CI: gofmt + golangci-lint v2.16.0 (pinned to local), vet + race tests incl. testcontainers, docker build; no secrets | CI and laptops agree; live LLM tests never run in CI | lint version floating; push images now |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |

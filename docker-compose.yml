@@ -77,5 +77,30 @@ services:
     ports:
       - "8083:8083"
 
+  # The IncidentIQ API itself. For local development run everything except
+  # this (make deps) and start the API with make run instead.
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: incidentiq-api
+    ports:
+      - "8080:8080"
+    environment:
+      # Inside compose, services are reached by name, not localhost.
+      DATABASE_URL: postgres://incidentiq:secret@postgres:5432/incidentiq?sslmode=disable
+      LOKI_URL: http://loki:3100
+      HTTP_ADDR: ":8080"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # From your .env (compose reads it for ${...}); mock needs no key.
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      LLM_MODEL: ${LLM_MODEL:-gemini-3.6-flash}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      loki:
+        condition: service_started
+
 volumes:
   pgdata:

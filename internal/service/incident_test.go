@@ -53,10 +53,10 @@ func TestCreate_Validation(t *testing.T) {
 	svc := NewIncidentService(&fakeRepo{}, testCfg)
 
 	tests := []struct {
-		name        string
-		modify      func(*CreateIncidentInput)
-		wantErr     bool
-		wantField   string
+		name      string
+		modify    func(*CreateIncidentInput)
+		wantErr   bool
+		wantField string
 	}{
 		{
 			name:    "valid input",

@@ -1,0 +1,19 @@
+# Secrets must never reach an image layer.
+.env
+*.pem
+*.key
+id_*
+
+# Not needed to build the API.
+.git
+.github
+.vscode
+.idea
+docs
+eval/results
+grafana
+alloy
+scripts
+bin
+coverage.out
+*.md

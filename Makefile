@@ -1,10 +1,16 @@
-.PHONY: up down run test test-race vet lint tidy logs scenario-a scenario-b scenario-c scenario-d scenario-e
+.PHONY: up deps down run test test-race vet lint tidy logs scenario-a scenario-b scenario-c scenario-d scenario-e
 
 -include .env
 export
 
+# Everything, including the API in a container (the full demo).
 up:
 	docker compose up -d --build
+
+# Everything except the API, for local development with `make run`.
+deps:
+	docker compose up -d --build postgres loki alloy grafana order-service payment-service inventory-service
+	docker compose stop api 2>/dev/null || true
 
 down:
 	docker compose down
