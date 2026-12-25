@@ -8,9 +8,10 @@ import (
 	"github.com/ayushk179/incidentiq/internal/model"
 )
 
-// Provider analyzes correlated evidence and writes the report. This is the
-// provisional shape; Phase 4 finalizes it with the real LLM provider, the
-// context builder (redaction, size budget) and the output validator.
+// Provider analyzes the evidence and answers with a report as raw JSON
+// text. It does not validate its own answer: the processor parses and
+// validates every provider's output the same way (validate.go), and asks
+// once for a repair when it is invalid.
 type Provider interface {
 	Name() string  // stored as llm_provider, e.g. "mock"
 	Model() string // stored as llm_model
@@ -26,12 +27,23 @@ type AnalysisInput struct {
 	Coverage    Coverage // what was (not) fetched, for uncertainties
 	Context     ContextStats
 	Prompt      Prompt // rendered text for LLM providers; the mock ignores it
+
+	// Repair is set on the second call, after the first answer failed
+	// validation. LLM providers send Previous as their earlier turn, then
+	// RepairPrompt(Problems).
+	Repair *Repair
+}
+
+// Repair carries a rejected answer and why it was rejected.
+type Repair struct {
+	Previous string
+	Problems []Problem
 }
 
 // Analysis is a provider's answer.
 type Analysis struct {
-	Report           model.ReportDocument
-	PromptTokens     *int // nil when the provider has no token cost (mock)
+	Output           string // the report as JSON text, exactly as the provider produced it
+	PromptTokens     *int   // nil when the provider has no token cost (mock)
 	CompletionTokens *int
 }
 
@@ -45,8 +57,8 @@ type Line struct {
 // in rank order, then the other errors. Each event appears exactly once
 // (a request's events carry its ID; other errors carry no followed ID).
 //
-// Minimal on purpose: Phase 4's context builder adds redaction and a size
-// budget on top of this numbering.
+// The context builder calls this after redaction and before the size
+// budget, so an event keeps its ID whether or not it fits.
 func AssignLineIDs(c Correlation) []Line {
 	var lines []Line
 	add := func(e Event) {

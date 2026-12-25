@@ -188,12 +188,9 @@ func TestBuildBudget(t *testing.T) {
 		}
 	}
 	// The mock still works and says what it did not see.
-	an, err := NewMockProvider(demoGraph).Analyze(t.Context(), in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(strings.Join(an.Report.Uncertainties, "\n"), "left out of the analysis") {
-		t.Errorf("uncertainties = %v", an.Report.Uncertainties)
+	doc := mockReport(t, in)
+	if !strings.Contains(strings.Join(doc.Uncertainties, "\n"), "left out of the analysis") {
+		t.Errorf("uncertainties = %v", doc.Uncertainties)
 	}
 }
 

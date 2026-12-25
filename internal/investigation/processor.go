@@ -25,13 +25,24 @@ func NewProcessor(f *Fetcher, c *Correlator, b *ContextBuilder, p Provider, logg
 	return &Processor{fetcher: f, correlator: c, builder: b, provider: p, logger: logger.With("component", "investigation")}
 }
 
+// maxAnalyses is the first answer plus one repair.
+const maxAnalyses = 2
+
 // logCoverage is what goes into investigation_reports.log_coverage. The
 // embedded Coverage's fields are promoted, so its JSON keys sit at the top
-// level next to "correlation" and "context".
+// level next to "correlation", "context" and "validation".
 type logCoverage struct {
 	Coverage
 	Correlation Stats        `json:"correlation"`
 	Context     ContextStats `json:"context"`
+	Validation  validation   `json:"validation"`
+}
+
+// validation records how the answer was accepted, for the evaluation
+// harness: how often does a model need a repair, and for what?
+type validation struct {
+	Attempts      int       `json:"attempts"`
+	FirstProblems []Problem `json:"firstProblems,omitempty"`
 }
 
 func (p *Processor) Process(ctx context.Context, inc *model.Incident) (*model.InvestigationReport, error) {
@@ -54,25 +65,27 @@ func (p *Processor) Process(ctx context.Context, inc *model.Incident) (*model.In
 		"lines_dropped", ai.Context.Dropped, "evidence_chars", ai.Context.EvidenceChars,
 		"redactions", ai.Context.Redactions)
 
-	an, err := p.provider.Analyze(ctx, ai)
+	doc, an, val, err := p.analyze(ctx, inc, ai)
 	if err != nil {
-		return nil, fmt.Errorf("analyze with %s: %w", p.provider.Name(), err)
+		return nil, err
 	}
 
-	reportJSON, err := json.Marshal(an.Report)
+	reportJSON, err := json.Marshal(doc)
 	if err != nil {
 		return nil, fmt.Errorf("encode report: %w", err)
 	}
-	coverageJSON, err := json.Marshal(logCoverage{Coverage: ev.Coverage, Correlation: corr.Stats, Context: ai.Context})
+	coverageJSON, err := json.Marshal(logCoverage{
+		Coverage: ev.Coverage, Correlation: corr.Stats, Context: ai.Context, Validation: val,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("encode coverage: %w", err)
 	}
 
 	return &model.InvestigationReport{
-		Verdict:          an.Report.Verdict,
-		Summary:          an.Report.Summary,
-		AffectedServices: an.Report.AffectedServices,
-		Report:           reportJSON,
+		Verdict:          doc.Verdict,
+		Summary:          doc.Summary,
+		AffectedServices: doc.AffectedServices,
+		Report:           reportJSON, // re-encoded from the parsed document, not the raw text
 		LogCoverage:      coverageJSON,
 		LLMProvider:      p.provider.Name(),
 		LLMModel:         p.provider.Model(),
@@ -80,4 +93,56 @@ func (p *Processor) Process(ctx context.Context, inc *model.Incident) (*model.In
 		CompletionTokens: an.CompletionTokens,
 		// DurationMS is set by the worker pool, which times the attempt.
 	}, nil
+}
+
+// analyze asks the provider, parses and validates the answer, and asks
+// once more with the problems if it is invalid. The returned Analysis
+// carries the token counts of all calls added up.
+func (p *Processor) analyze(ctx context.Context, inc *model.Incident, ai AnalysisInput) (model.ReportDocument, Analysis, validation, error) {
+	var (
+		total Analysis
+		val   validation
+	)
+	for {
+		val.Attempts++
+		an, err := p.provider.Analyze(ctx, ai)
+		if err != nil {
+			return model.ReportDocument{}, total, val, fmt.Errorf("analyze with %s: %w", p.provider.Name(), err)
+		}
+		total.PromptTokens = addTokens(total.PromptTokens, an.PromptTokens)
+		total.CompletionTokens = addTokens(total.CompletionTokens, an.CompletionTokens)
+
+		doc, problems := ParseReport(an.Output)
+		if len(problems) == 0 {
+			problems = Validate(doc, ai)
+		}
+		if len(problems) == 0 {
+			return doc, total, val, nil
+		}
+
+		p.logger.Warn("provider output failed validation",
+			"incident_id", inc.ID, "provider", p.provider.Name(), "attempt", val.Attempts,
+			"problems", len(problems), "first_problem", problems[0].String())
+		if val.Attempts == 1 {
+			val.FirstProblems = problems
+		}
+		if val.Attempts >= maxAnalyses {
+			return model.ReportDocument{}, total, val, fmt.Errorf("%w after %d attempts: %s",
+				ErrInvalidOutput, val.Attempts, summarizeProblems(problems))
+		}
+		ai.Repair = &Repair{Previous: an.Output, Problems: problems}
+	}
+}
+
+// addTokens adds a provider's count to a running total; nil means unknown
+// and stays nil only if every call reported nil.
+func addTokens(total, n *int) *int {
+	if n == nil {
+		return total
+	}
+	sum := *n
+	if total != nil {
+		sum += *total
+	}
+	return &sum
 }

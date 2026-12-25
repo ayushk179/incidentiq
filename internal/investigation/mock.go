@@ -2,6 +2,7 @@ package investigation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -58,7 +59,25 @@ func (m *MockProvider) Analyze(_ context.Context, in AnalysisInput) (*Analysis, 
 	idOf := func(e Event) string { return ids[e.key()] }
 
 	doc := model.NewReportDocument()
-	suspects := m.suspects(in.Correlation)
+
+	// Keep only suspects with at least one line that was actually sent: a
+	// hypothesis must cite evidence. A HIGH whose origin lines were all
+	// left out by the budget drops to MEDIUM (it cannot show them).
+	var suspects []suspect
+	evidence := make(map[string][]string)
+	for _, s := range m.suspects(in.Correlation) {
+		ids := s.evidence(idOf)
+		if len(ids) == 0 {
+			continue
+		}
+		if s.confidence == model.ConfidenceHigh && !slices.ContainsFunc(s.own, func(e Event) bool {
+			return slices.Contains(ids, idOf(e))
+		}) {
+			s.confidence = model.ConfidenceMedium
+		}
+		evidence[s.service] = ids
+		suspects = append(suspects, s)
+	}
 
 	switch {
 	case len(suspects) > 0:
@@ -77,7 +96,7 @@ func (m *MockProvider) Analyze(_ context.Context, in AnalysisInput) (*Analysis, 
 			OriginatingService: s.service,
 			Confidence:         s.confidence,
 			Reasoning:          s.reasoning(idOf),
-			EvidenceIDs:        s.evidence(idOf),
+			EvidenceIDs:        evidence[s.service],
 		})
 		affected[s.service] = true
 		for _, fe := range s.request.ErrorChain {
@@ -97,7 +116,7 @@ func (m *MockProvider) Analyze(_ context.Context, in AnalysisInput) (*Analysis, 
 	if len(suspects) > 0 {
 		// Narrate the top hypothesis' request: its warnings and errors.
 		for _, e := range suspects[0].request.Events {
-			if (e.Level == loki.LevelError || e.Level == "WARN") && idOf(e) != "" {
+			if (e.Level == loki.LevelError || e.Level == "WARN") && idOf(e) != "" && len(doc.Timeline) < maxTimelineLen {
 				doc.Timeline = append(doc.Timeline, model.TimelineItem{
 					LogID: idOf(e), Description: e.Service + ": " + describe(e),
 				})
@@ -107,7 +126,14 @@ func (m *MockProvider) Analyze(_ context.Context, in AnalysisInput) (*Analysis, 
 
 	doc.Summary = summary(doc.Verdict, suspects, in)
 	doc.Uncertainties = uncertainties(suspects, in, idOf)
-	return &Analysis{Report: doc}, nil
+	doc.Uncertainties = doc.Uncertainties[:min(len(doc.Uncertainties), maxUncertainty)]
+	doc.Remediation = doc.Remediation[:min(len(doc.Remediation), maxRemediation)]
+
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return nil, fmt.Errorf("mock: encode report: %w", err)
+	}
+	return &Analysis{Output: string(out)}, nil
 }
 
 // suspects applies the rules to each followed request, best-ranked

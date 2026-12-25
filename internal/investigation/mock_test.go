@@ -108,6 +108,13 @@ func evidenceFor(sc scenario) *Evidence {
 func analyze(t *testing.T, ev *Evidence) (model.ReportDocument, []Line) {
 	t.Helper()
 	in := newBuilder(ContextConfig{}).Build(&model.Incident{Services: services}, newCorrelator().Correlate(ev), ev.Coverage)
+	return mockReport(t, in), in.Lines
+}
+
+// mockReport runs the mock and checks its answer exactly as the processor
+// does: every mock report must pass the validator.
+func mockReport(t *testing.T, in AnalysisInput) model.ReportDocument {
+	t.Helper()
 	an, err := NewMockProvider(demoGraph).Analyze(context.Background(), in)
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +122,14 @@ func analyze(t *testing.T, ev *Evidence) (model.ReportDocument, []Line) {
 	if an.PromptTokens != nil || an.CompletionTokens != nil {
 		t.Error("mock must report no token usage")
 	}
-	return an.Report, in.Lines
+	doc, problems := ParseReport(an.Output)
+	if len(problems) == 0 {
+		problems = Validate(doc, in)
+	}
+	if len(problems) > 0 {
+		t.Fatalf("mock produced an invalid report: %v\n%s", problems, an.Output)
+	}
+	return doc
 }
 
 // lineByID finds a cited line, failing the test if the ID was never supplied:
@@ -329,5 +343,30 @@ func TestProcessorPassesFetchFailureUp(t *testing.T) {
 	_, err := p.Process(context.Background(), &model.Incident{Services: services, WindowStart: t0, WindowEnd: t0.Add(time.Hour)})
 	if !errors.Is(err, ErrNoLogs) {
 		t.Errorf("err = %v, want ErrNoLogs (so the worker retries)", err)
+	}
+}
+
+// A blamed callee that logged its own error is HIGH, but only if that line
+// was sent. If the budget left it out, the mock must not claim HIGH: the
+// validator would reject a HIGH that cites no line of the origin itself.
+func TestMockLowersHighWhenOriginLinesNotSent(t *testing.T) {
+	t.Parallel()
+	// Payment errors after order already gave up, beyond the 100ms near-tie
+	// window, so order's error is first in the chain and names payment-service.
+	sc := scenario{reqID: "r", lines: map[string][]loki.Entry{
+		"order-service":   {logAt(0, "ERROR", "payment failed", "r", "error", "payment-service unreachable: context deadline exceeded")},
+		"payment-service": {logAt(500, "ERROR", "db query failed", "r")},
+	}}
+	in := build(t, ContextConfig{}, evidenceFor(sc))
+	doc := mockReport(t, in)
+	if len(doc.Hypotheses) != 1 || doc.Hypotheses[0].OriginatingService != "payment-service" ||
+		doc.Hypotheses[0].Confidence != model.ConfidenceHigh {
+		t.Fatalf("with all lines: %+v, want payment-service/HIGH", doc.Hypotheses)
+	}
+
+	in.Lines = slices.DeleteFunc(slices.Clone(in.Lines), func(l Line) bool { return l.Event.Service == "payment-service" })
+	doc = mockReport(t, in) // mockReport also runs the validator
+	if len(doc.Hypotheses) != 1 || doc.Hypotheses[0].Confidence != model.ConfidenceMedium || len(doc.Hypotheses[0].EvidenceIDs) != 1 {
+		t.Errorf("payment's line not sent: %+v, want MEDIUM citing only order's line", doc.Hypotheses)
 	}
 }

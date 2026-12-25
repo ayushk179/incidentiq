@@ -43,11 +43,11 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] Heuristic mock LLM provider, end-to-end pipeline working (GET report endpoint; scenarios A–E verified live)
 
 ## Phase 4 — AI integration
-- [ ] Provider interface finalized
+- [x] Provider interface finalized (raw JSON output + repair turn; parsing and validation shared by all providers)
 - [x] Context builder with line IDs and size budget (priority-ordered, prompt rendering, injection-safe quoting)
 - [x] Redaction (secrets, credentials, JWTs, emails, Luhn-checked card numbers, sensitive field names)
 - [ ] Real provider (Gemini or OpenAI) with structured output
-- [ ] Output validator + one repair attempt
+- [x] Output validator + one repair attempt (all problems at once; attempts and first problems in log_coverage)
 - [ ] Reports persisted with token usage
 - [ ] Scenario evaluation harness (A–E)
 
@@ -90,6 +90,10 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-25 | Budget in characters (48k default), filled by priority: request errors/warnings, request INFO by rank, other errors; drops counted and told to the model | No tokenizer dependency; chars/4 ≈ tokens is a rule of thumb, tuned later by the eval harness | token counting via provider API |
 | 2026-12-25 | Log text rendered Go-quoted with < > escaped | A log line cannot fake a line ID or close the evidence block (prompt injection) | raw lines between delimiters |
 | 2026-12-25 | Card numbers redacted only when 13-19 digits, start 2-6, and pass Luhn | Keeps order IDs and nanosecond timestamps (start with 1) as evidence | redact every long digit run |
+| 2026-12-25 | Providers return raw JSON text; one shared parse + validate path for all, mock included | Mock reports are validated too, so A–E tests guard the validator and the mock together | each provider validates its own output |
+| 2026-12-25 | Validator rejects, never rewrites; returns every problem with a JSON path | Silent fixes would hide model errors from the eval harness; one repair can fix everything | auto-correct IDs or confidence |
+| 2026-12-25 | originatingService must be a requested service; HIGH must cite a line of the origin itself | Only requested services were fetched, so no evidence can exist for others; HIGH must be checkable | any allowed service |
+| 2026-12-25 | One repair, then ErrInvalidOutput: the job is retried by the queue | Model output varies between runs; permanent-error classification comes with the real provider | unlimited repairs; fail permanently |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |
