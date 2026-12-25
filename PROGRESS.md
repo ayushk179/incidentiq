@@ -46,9 +46,9 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] Provider interface finalized (raw JSON output + repair turn; parsing and validation shared by all providers)
 - [x] Context builder with line IDs and size budget (priority-ordered, prompt rendering, injection-safe quoting)
 - [x] Redaction (secrets, credentials, JWTs, emails, Luhn-checked card numbers, sensitive field names)
-- [ ] Real provider (Gemini or OpenAI) with structured output
+- [x] Real provider (Gemini or OpenAI) with structured output — Gemini via stdlib HTTP, responseSchema, retries, permanent errors, process-wide rate limit; live-tested on scenario B
 - [x] Output validator + one repair attempt (all problems at once; attempts and first problems in log_coverage)
-- [ ] Reports persisted with token usage
+- [x] Reports persisted with token usage (prompt + completion incl. thinking, summed across a repair)
 - [ ] Scenario evaluation harness (A–E)
 
 ## Phase 5 — Testing and deployment
@@ -94,6 +94,10 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-25 | Validator rejects, never rewrites; returns every problem with a JSON path | Silent fixes would hide model errors from the eval harness; one repair can fix everything | auto-correct IDs or confidence |
 | 2026-12-25 | originatingService must be a requested service; HIGH must cite a line of the origin itself | Only requested services were fetched, so no evidence can exist for others; HIGH must be checkable | any allowed service |
 | 2026-12-25 | One repair, then ErrInvalidOutput: the job is retried by the queue | Model output varies between runs; permanent-error classification comes with the real provider | unlimited repairs; fail permanently |
+| 2026-12-25 | Gemini provider in internal/llm/gemini on stdlib HTTP; default model gemini-3.6-flash (on the user's free-tier list), configurable | No SDK dependency; free tier; model choice to be settled by the eval harness | SDK; Gemini 4 Hydrogen first |
+| 2026-12-25 | Permanent errors via a Permanent() bool method found with errors.As; worker fails them at once | Bad key, unknown model, daily quota or blocked content cannot succeed by retrying; no import between worker and providers | wrapper type in worker; retry everything |
+| 2026-12-25 | Process-wide limiter (LLM_RPM, default 5) spacing calls evenly; 429 per-minute waits Google's retryDelay up to 30s | Free tier is 5 RPM / 20 RPD; a burst should queue, not burn quota on 429s | x/time/rate (not approved); no limiter |
+| 2026-12-25 | Completion tokens = answer + thinking tokens | Thinking is billed as output; cost estimates must include it | answer tokens only |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |

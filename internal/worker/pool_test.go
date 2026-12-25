@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -23,9 +24,10 @@ import (
 // run until they are idle".
 
 type failCall struct {
-	id      uuid.UUID
-	errMsg  string
-	backoff time.Duration
+	id          uuid.UUID
+	errMsg      string
+	maxAttempts int
+	backoff     time.Duration
 }
 
 // fakeStore hands out queued incidents (after any queued claim errors) and
@@ -75,13 +77,13 @@ func (f *fakeStore) Complete(ctx context.Context, id, _ uuid.UUID, rep *model.In
 	return nil
 }
 
-func (f *fakeStore) Fail(ctx context.Context, id, _ uuid.UUID, errMsg string, _ int, backoff time.Duration) (model.Status, error) {
+func (f *fakeStore) Fail(ctx context.Context, id, _ uuid.UUID, errMsg string, maxAttempts int, backoff time.Duration) (model.Status, error) {
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.failed = append(f.failed, failCall{id: id, errMsg: errMsg, backoff: backoff})
+	f.failed = append(f.failed, failCall{id: id, errMsg: errMsg, maxAttempts: maxAttempts, backoff: backoff})
 	return model.StatusPending, nil
 }
 
@@ -395,5 +397,44 @@ func TestJitterStaysInBand(t *testing.T) {
 		if got < 750*time.Millisecond || got >= 1250*time.Millisecond {
 			t.Fatalf("jitter(%v) = %v, want within [750ms, 1250ms)", d, got)
 		}
+	}
+}
+
+// permanentErr is what a provider returns for, e.g., a bad API key.
+type permanentErr struct{ perm bool }
+
+func (e permanentErr) Error() string   { return "provider said no" }
+func (e permanentErr) Permanent() bool { return e.perm }
+
+func TestPoolPermanentErrorsFailAtOnce(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		err  error
+		want int // maxAttempts passed to Fail
+	}{
+		{"plain error retries", errors.New("loki down"), 3},
+		{"permanent, wrapped", fmt.Errorf("analyze with gemini: %w", permanentErr{perm: true}), 0},
+		{"Permanent() false retries", permanentErr{perm: false}, 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				store := newFakeStore(incidents(1)...)
+				fail := processorFunc(func(context.Context, *model.Incident) (*model.InvestigationReport, error) {
+					return nil, tt.err
+				})
+				cancel, done := startPool(NewPool(store, fail, testConfig(1), discard))
+				synctest.Wait()
+				cancel()
+				<-done
+
+				_, failed := store.snapshot()
+				if len(failed) != 1 || failed[0].maxAttempts != tt.want {
+					t.Errorf("Fail calls = %+v, want one with maxAttempts %d", failed, tt.want)
+				}
+			})
+		})
 	}
 }

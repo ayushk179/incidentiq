@@ -40,7 +40,15 @@ type Config struct {
 	// Used by correlation, the mock provider, and later alert ingestion.
 	ServiceDependencies map[string][]string
 
-	LLMProvider string // only "mock" until Phase 4
+	// LLM provider: "mock" (default, no key needed) or "gemini".
+	LLMProvider        string
+	LLMModel           string
+	LLMTimeout         time.Duration // per HTTP request
+	LLMMaxRetries      int
+	LLMRPM             int // requests per minute for this process; 0 = no limit
+	LLMMaxOutputTokens int
+	GeminiAPIKey       string // secret: never logged
+	GeminiBaseURL      string
 
 	// What one investigation may send to the provider (see ContextBuilder).
 	LLMMaxEvidenceChars int
@@ -89,6 +97,9 @@ func Load() (*Config, error) {
 		{"DISCOVERY_TOP_N", "3", 1, &cfg.DiscoveryTopN},
 		{"LLM_MAX_EVIDENCE_CHARS", "48000", 1000, &cfg.LLMMaxEvidenceChars},
 		{"LLM_MAX_LINE_CHARS", "1000", 100, &cfg.LLMMaxLineChars},
+		{"LLM_MAX_RETRIES", "2", 0, &cfg.LLMMaxRetries},
+		{"LLM_RPM", "5", 0, &cfg.LLMRPM},
+		{"LLM_MAX_OUTPUT_TOKENS", "8192", 256, &cfg.LLMMaxOutputTokens},
 	}
 	for _, n := range ints {
 		raw := getEnv(n.key, n.def)
@@ -108,6 +119,7 @@ func Load() (*Config, error) {
 		{"WORKER_SHUTDOWN_GRACE", "20s", &cfg.WorkerShutdownGrace},
 		{"REAPER_INTERVAL", "30s", &cfg.ReaperInterval},
 		{"LOKI_TIMEOUT", "10s", &cfg.LokiTimeout},
+		{"LLM_TIMEOUT", "60s", &cfg.LLMTimeout},
 	}
 	for _, d := range durations {
 		raw := getEnv(d.key, d.def)
@@ -131,8 +143,23 @@ func Load() (*Config, error) {
 	}
 
 	cfg.LLMProvider = getEnv("LLM_PROVIDER", "mock")
-	if cfg.LLMProvider != "mock" {
-		return nil, fmt.Errorf("config: LLM_PROVIDER %q is not supported yet (only \"mock\")", cfg.LLMProvider)
+	cfg.LLMModel = getEnv("LLM_MODEL", "gemini-3.6-flash")
+	cfg.GeminiAPIKey = os.Getenv("GEMINI_API_KEY")
+	cfg.GeminiBaseURL = getEnv("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta")
+	switch cfg.LLMProvider {
+	case "mock":
+	case "gemini":
+		if cfg.GeminiAPIKey == "" {
+			return nil, fmt.Errorf("config: GEMINI_API_KEY is required when LLM_PROVIDER=gemini")
+		}
+		// Two calls (answer + repair), each up to LLMTimeout, must fit in
+		// one job attempt, or every slow answer would time the job out.
+		if 2*cfg.LLMTimeout >= cfg.WorkerJobTimeout {
+			return nil, fmt.Errorf("config: WORKER_JOB_TIMEOUT (%s) must exceed twice LLM_TIMEOUT (%s)",
+				cfg.WorkerJobTimeout, cfg.LLMTimeout)
+		}
+	default:
+		return nil, fmt.Errorf("config: LLM_PROVIDER must be \"mock\" or \"gemini\", got %q", cfg.LLMProvider)
 	}
 
 	return cfg, nil
@@ -209,6 +236,12 @@ func (c *Config) LogValue() slog.Value {
 		slog.Int("discovery_top_n", c.DiscoveryTopN),
 		slog.Any("service_dependencies", c.ServiceDependencies),
 		slog.String("llm_provider", c.LLMProvider),
+		slog.String("llm_model", c.LLMModel),
+		slog.String("llm_timeout", c.LLMTimeout.String()),
+		slog.Int("llm_max_retries", c.LLMMaxRetries),
+		slog.Int("llm_rpm", c.LLMRPM),
+		slog.Int("llm_max_output_tokens", c.LLMMaxOutputTokens),
+		slog.Bool("gemini_api_key_set", c.GeminiAPIKey != ""),
 		slog.Int("llm_max_evidence_chars", c.LLMMaxEvidenceChars),
 		slog.Int("llm_max_line_chars", c.LLMMaxLineChars),
 	)

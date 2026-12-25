@@ -20,6 +20,7 @@ import (
 	"github.com/ayushk179/incidentiq/internal/db"
 	"github.com/ayushk179/incidentiq/internal/handler"
 	"github.com/ayushk179/incidentiq/internal/investigation"
+	"github.com/ayushk179/incidentiq/internal/llm/gemini"
 	"github.com/ayushk179/incidentiq/internal/loki"
 	"github.com/ayushk179/incidentiq/internal/middleware"
 	"github.com/ayushk179/incidentiq/internal/repository"
@@ -109,6 +110,10 @@ func run(ctx context.Context) error {
 		MaxLines:   cfg.LokiMaxLines,
 	}, nil)
 	callGraph := investigation.CallGraph(cfg.ServiceDependencies)
+	provider, err := newProvider(cfg, callGraph)
+	if err != nil {
+		return err
+	}
 	processor := investigation.NewProcessor(
 		investigation.NewFetcher(lokiClient, investigation.FetchConfig{
 			Concurrency: cfg.FetchConcurrency,
@@ -119,7 +124,7 @@ func run(ctx context.Context) error {
 			MaxEvidenceChars: cfg.LLMMaxEvidenceChars,
 			MaxLineChars:     cfg.LLMMaxLineChars,
 		}, callGraph),
-		investigation.NewMockProvider(callGraph), // config.Load accepts only "mock" for now
+		provider,
 		logger,
 	)
 
@@ -181,4 +186,27 @@ func leaseOwner() string {
 		host = "unknown"
 	}
 	return host + "-" + uuid.NewString()[:8]
+}
+
+// newProvider picks the LLM provider named by LLM_PROVIDER (validated by
+// config.Load). The mock needs nothing; gemini needs its key.
+func newProvider(cfg *config.Config, graph investigation.CallGraph) (investigation.Provider, error) {
+	switch cfg.LLMProvider {
+	case "gemini":
+		p, err := gemini.New(gemini.Config{
+			BaseURL:         cfg.GeminiBaseURL,
+			APIKey:          cfg.GeminiAPIKey,
+			Model:           cfg.LLMModel,
+			Timeout:         cfg.LLMTimeout,
+			MaxRetries:      cfg.LLMMaxRetries,
+			RPM:             cfg.LLMRPM,
+			MaxOutputTokens: cfg.LLMMaxOutputTokens,
+		}, nil)
+		if err != nil {
+			return nil, fmt.Errorf("llm provider: %w", err)
+		}
+		return p, nil
+	default:
+		return investigation.NewMockProvider(graph), nil
+	}
 }

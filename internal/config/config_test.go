@@ -1,9 +1,11 @@
 package config
 
 import (
+	"log/slog"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseDependencies(t *testing.T) {
@@ -54,12 +56,55 @@ func TestParseDependencies(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsUnsupportedProvider(t *testing.T) {
-	// t.Setenv changes process-wide state, so this test cannot be parallel.
-	t.Setenv("DATABASE_URL", "postgres://x")
-	t.Setenv("LLM_PROVIDER", "openai")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "not supported yet") {
-		t.Errorf("err = %v, want unsupported provider", err)
+// t.Setenv changes process-wide state, so these tests cannot be parallel.
+func TestLoadProvider(t *testing.T) {
+	tests := []struct {
+		name    string
+		env     map[string]string
+		wantErr string
+	}{
+		{"unknown provider", map[string]string{"LLM_PROVIDER": "openai"}, `must be "mock" or "gemini"`},
+		{"gemini without key", map[string]string{"LLM_PROVIDER": "gemini"}, "GEMINI_API_KEY is required"},
+		{"gemini timeouts do not fit", map[string]string{"LLM_PROVIDER": "gemini", "GEMINI_API_KEY": "k",
+			"LLM_TIMEOUT": "90s", "WORKER_JOB_TIMEOUT": "3m"}, "must exceed twice LLM_TIMEOUT"},
+		{"gemini ok", map[string]string{"LLM_PROVIDER": "gemini", "GEMINI_API_KEY": "k"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", "postgres://x")
+			t.Setenv("GEMINI_API_KEY", "") // isolate from a developer's shell
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			_, err := Load()
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("err = %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestLogValueHidesKey(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://user:dbpass@db/x")
+	t.Setenv("LLM_PROVIDER", "gemini")
+	t.Setenv("GEMINI_API_KEY", "AIza-secret-key")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf strings.Builder
+	slog.New(slog.NewJSONHandler(&buf, nil)).Info("starting", "config", cfg)
+	if strings.Contains(buf.String(), "AIza-secret-key") || strings.Contains(buf.String(), "dbpass") {
+		t.Errorf("secret in log: %s", buf.String())
+	}
+	if !strings.Contains(buf.String(), `"gemini_api_key_set":true`) {
+		t.Errorf("log should say the key is set: %s", buf.String())
 	}
 }
 
@@ -71,7 +116,8 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if cfg.LokiURL != "http://localhost:3100" || cfg.LokiMaxRetries != 3 || cfg.DiscoveryTopN != 3 ||
 		cfg.LLMProvider != "mock" || len(cfg.ServiceDependencies["order-service"]) != 2 ||
-		cfg.LLMMaxEvidenceChars != 48000 || cfg.LLMMaxLineChars != 1000 {
+		cfg.LLMMaxEvidenceChars != 48000 || cfg.LLMMaxLineChars != 1000 ||
+		cfg.LLMModel != "gemini-3.6-flash" || cfg.LLMRPM != 5 || cfg.LLMTimeout != time.Minute {
 		t.Errorf("unexpected defaults: %+v", cfg)
 	}
 }

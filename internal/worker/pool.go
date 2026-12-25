@@ -212,17 +212,33 @@ func (p *Pool) process(jobCtx context.Context, log *slog.Logger, inc *model.Inci
 	}
 
 	backoff := retryBackoff(inc.AttemptCount)
-	status, ferr := p.store.Fail(settleCtx, inc.ID, token, err.Error(), p.cfg.MaxAttempts, backoff)
+	maxAttempts := p.cfg.MaxAttempts
+	if permanent(err) {
+		maxAttempts = 0 // attempt_count >= 0 always holds: FAILED now
+	}
+	status, ferr := p.store.Fail(settleCtx, inc.ID, token, err.Error(), maxAttempts, backoff)
 	switch {
 	case errors.Is(ferr, repository.ErrLeaseLost):
 		log.Warn("investigation failed and lease was lost", "error", err)
 	case ferr != nil:
 		log.Error("recording failure failed", "error", err, "record_error", ferr)
+	case status == model.StatusFailed && maxAttempts == 0:
+		log.Error("investigation failed with a non-retryable error", "error", err)
 	case status == model.StatusFailed:
 		log.Error("investigation failed permanently", "error", err, "max_attempts", p.cfg.MaxAttempts)
 	default:
 		log.Warn("investigation failed; will retry", "error", err, "retry_in", backoff.String())
 	}
+}
+
+// permanent reports whether err says that retrying cannot help (a bad API
+// key, an exhausted daily quota). Any error in the chain with a method
+// Permanent() bool that returns true counts. The worker defines only the
+// method it needs and imports nothing from the packages that produce such
+// errors: in Go, a type satisfies an interface just by having its methods.
+func permanent(err error) bool {
+	var p interface{ Permanent() bool }
+	return errors.As(err, &p) && p.Permanent()
 }
 
 // runAttempt calls the processor under the job timeout. A panic is turned
