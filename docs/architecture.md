@@ -38,7 +38,7 @@ stored with enough metadata to audit and measure it later.
 - Not an interactive chat assistant. An engineer exploring logs with an LLM and a log-tool
   integration is a different, complementary workflow. IncidentIQ produces a first report
   before anyone is looking.
-- Not an alerting system. It consumes alerts (planned) or API calls; it does not decide when
+- Not an alerting system. It consumes alerts (Grafana webhooks) or API calls; it does not decide when
   something is wrong.
 - Not a remediation tool. It never changes production systems; it reads logs and writes
   reports.
@@ -50,7 +50,7 @@ stored with enough metadata to audit and measure it later.
 ```mermaid
 flowchart LR
     subgraph Producers
-        A[Alerting system<br/>e.g. Grafana Alerting<br/><i>planned</i>]
+        A[Alerting system<br/>Grafana Alerting<br/>signed webhook]
         U[Engineer or tool<br/>REST client]
     end
 
@@ -211,6 +211,46 @@ sequenceDiagram
     C->>API: GET /api/v1/incidents/{id}/report
     API-->>C: 200 report (or 409 REPORT_NOT_READY + status)
 ```
+
+### 4.1 Alert-triggered investigations
+
+The same lifecycle starts without a human when Grafana Alerting fires:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant G as Grafana Alerting
+    participant H as Webhook handler
+    participant S as Service (planAlert)
+    participant DB as PostgreSQL
+
+    G->>G: rule fires per service; policy groups by alertname (group_wait)
+    G->>H: POST /api/v1/alerts/grafana + timestamp + HMAC signature
+    H->>H: read raw body (≤1 MiB) → check timestamp age → verify HMAC (constant time)
+    H->>S: AlertInput (source-neutral)
+    S->>S: firing? known services? + downstream services, window, title
+    S->>DB: INSERT … ON CONFLICT (group_key, started_at) DO NOTHING
+    alt new episode
+        DB-->>H: inserted → 202 created
+    else re-sent notification
+        DB-->>H: existing row → 200 duplicate
+    end
+```
+
+- **Authenticate before parsing.** The signature covers the exact bytes, so nothing is decoded
+  until it is verified; a timestamp is mandatory so a captured request cannot be replayed later.
+  Without a configured secret the route does not exist.
+- **Idempotent by construction.** Senders deliver at least once (retries, repeat intervals, HA
+  replicas). The key is the alert *episode*: the group plus its earliest start. A partial unique
+  index and `INSERT … ON CONFLICT DO NOTHING` make concurrent duplicates harmless without locks
+  or exception handling; ten simultaneous deliveries create exactly one incident (tested).
+- **Investigate downstream of the symptom.** Alerting services are expanded with everything they
+  call, through the call graph, because the alert fires where users feel the failure and the
+  cause is usually further down.
+- **Transport-neutral mapping.** `service.CreateFromAlert` takes a source-independent
+  `AlertInput`; the Grafana handler is a thin adapter. Another alert source adds an adapter only.
+- **Status codes for retry semantics:** 202 created; 200 for duplicates and deliberate skips (a
+  retry would change nothing); 4xx only for requests that can never succeed.
 
 The API returns immediately (202). An investigation takes seconds to minutes, dominated by the
 LLM call, so it never runs on the request path. Clients poll `GET /incidents/{id}` or the report
@@ -540,9 +580,6 @@ the first limit. When it is:
 
 ### 9.3 Features that matter at scale (designed, not built)
 
-- **Alert ingestion with idempotency.** A webhook endpoint with HMAC signature verification,
-  replay protection, and a unique key per alert group, so repeated notifications for one alert
-  map to one investigation. Design in [`design.md`](design.md#alert-ingestion-grafana-alerting).
 - **Deduplication across alerts.** Several alerts from one root cause should produce one
   investigation, not ten. Group by time and call-graph connectivity before creating incidents.
 - **Multi-tenancy.** Tenant ID on every row and query; per-tenant service allow-lists, budgets
@@ -606,6 +643,7 @@ tweak. Results so far are in `PROGRESS.md` under Benchmarks.
 - **Per-process LLM rate limit**; replicas need a shared limiter (§9.2).
 - **Per-investigation log-store concurrency**; no global cap yet (§9.2).
 - **No API authentication** yet (§10).
-- **Alert ingestion** is designed but not built; incidents are created through the REST API.
+- **One alert source** (Grafana). Others (Alertmanager, PagerDuty) need only a payload adapter
+  and their own authentication; the mapping to an investigation is shared (§4.1).
 - **Small evaluation set**; reported accuracy is indicative, not statistically strong.
 - **Job timeouts burn an attempt** even when the cause is a slow dependency.

@@ -22,6 +22,10 @@ var _ IncidentRepository = (*PostgresIncidentRepo)(nil)
 
 type IncidentRepository interface {
 	Create(ctx context.Context, inc *model.Incident) error
+	// CreateFromAlert inserts an alert-triggered incident, or, if one
+	// already exists for the same (AlertGroupKey, AlertStartedAt), loads
+	// that one into inc and returns created = false.
+	CreateFromAlert(ctx context.Context, inc *model.Incident) (created bool, err error)
 	Get(ctx context.Context, id uuid.UUID) (*model.Incident, error)
 	List(ctx context.Context, params ListParams) (*ListResult, error)
 	Retry(ctx context.Context, id uuid.UUID) (*model.Incident, error)
@@ -31,6 +35,7 @@ type IncidentRepository interface {
 type ListParams struct {
 	Limit  int
 	Status *model.Status
+	Source *model.Source
 	Cursor string
 }
 
@@ -51,23 +56,75 @@ func NewPostgresIncidentRepo(pool *pgxpool.Pool) *PostgresIncidentRepo {
 const incidentCols = `id, title, description, services, request_id,
 	window_start, window_end, status, attempt_count, retry_count,
 	next_run_at, lease_token, lease_owner, lease_expires_at, last_error,
-	created_at, updated_at`
+	created_at, updated_at, source, alert_group_key, alert_started_at`
 
-func (r *PostgresIncidentRepo) Create(ctx context.Context, inc *model.Incident) error {
-	q := `
+const insertIncident = `
 		INSERT INTO incidents (
 			id, title, description, services, request_id,
 			window_start, window_end, status, attempt_count, retry_count,
 			next_run_at, lease_token, lease_owner, lease_expires_at, last_error,
-			created_at, updated_at
+			created_at, updated_at, source, alert_group_key, alert_started_at,
+			alert_payload
 		) VALUES (
 			$1, $2, $3, $4, $5,
 			$6, $7, $8, $9, $10,
 			$11, $12, $13, $14, $15,
-			$16, $17
-		) RETURNING ` + incidentCols
+			$16, $17, $18, $19, $20,
+			$21
+		)`
 
-	row := r.pool.QueryRow(ctx, q,
+func (r *PostgresIncidentRepo) Create(ctx context.Context, inc *model.Incident) error {
+	row := r.pool.QueryRow(ctx, insertIncident+" RETURNING "+incidentCols, insertArgs(inc)...)
+	result, err := scanIncident(row)
+	if err != nil {
+		return fmt.Errorf("repository: create incident: %w", err)
+	}
+	*inc = *result
+	return nil
+}
+
+// CreateFromAlert relies on the partial unique index on (alert_group_key,
+// alert_started_at): ON CONFLICT DO NOTHING makes a re-sent notification
+// insert nothing (no error, no exception-driven flow), and the existing row
+// is then read back. If two deliveries race, the second INSERT waits for
+// the first to commit, then conflicts, so the SELECT always finds the row.
+func (r *PostgresIncidentRepo) CreateFromAlert(ctx context.Context, inc *model.Incident) (bool, error) {
+	if inc.Source != model.SourceGrafanaAlert || inc.AlertGroupKey == nil || inc.AlertStartedAt == nil {
+		return false, errors.New("repository: create from alert: source, group key and start time are required")
+	}
+	q := insertIncident + `
+		ON CONFLICT (alert_group_key, alert_started_at) WHERE source = 'grafana_alert' DO NOTHING
+		RETURNING ` + incidentCols
+	result, err := scanIncident(r.pool.QueryRow(ctx, q, insertArgs(inc)...))
+	if err == nil {
+		*inc = *result
+		return true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return false, fmt.Errorf("repository: create incident from alert: %w", err)
+	}
+
+	existing, err := scanIncident(r.pool.QueryRow(ctx,
+		"SELECT "+incidentCols+` FROM incidents
+		 WHERE source = 'grafana_alert' AND alert_group_key = $1 AND alert_started_at = $2`,
+		*inc.AlertGroupKey, *inc.AlertStartedAt))
+	if err != nil {
+		return false, fmt.Errorf("repository: load existing alert incident: %w", err)
+	}
+	*inc = *existing
+	return false, nil
+}
+
+func insertArgs(inc *model.Incident) []any {
+	source := inc.Source
+	if source == "" {
+		source = model.SourceAPI
+	}
+	var payload any // nil → SQL NULL (a nil json.RawMessage would be sent as JSON null)
+	if len(inc.AlertPayload) > 0 {
+		payload = string(inc.AlertPayload)
+	}
+	return []any{
 		toPgtypeUUID(inc.ID),
 		inc.Title,
 		inc.Description,
@@ -85,13 +142,11 @@ func (r *PostgresIncidentRepo) Create(ctx context.Context, inc *model.Incident) 
 		inc.LastError,
 		inc.CreatedAt,
 		inc.UpdatedAt,
-	)
-	result, err := scanIncident(row)
-	if err != nil {
-		return fmt.Errorf("repository: create incident: %w", err)
+		string(source),
+		inc.AlertGroupKey,
+		inc.AlertStartedAt,
+		payload,
 	}
-	*inc = *result
-	return nil
 }
 
 func (r *PostgresIncidentRepo) Get(ctx context.Context, id uuid.UUID) (*model.Incident, error) {
@@ -119,6 +174,11 @@ func (r *PostgresIncidentRepo) List(ctx context.Context, params ListParams) (*Li
 	if params.Status != nil {
 		args = append(args, string(*params.Status))
 		conditions = append(conditions, fmt.Sprintf("status = $%d", len(args)))
+	}
+
+	if params.Source != nil {
+		args = append(args, string(*params.Source))
+		conditions = append(conditions, fmt.Sprintf("source = $%d", len(args)))
 	}
 
 	if params.Cursor != "" {
@@ -435,19 +495,21 @@ func scanIncident(s scannable) (*model.Incident, error) {
 		pgID         pgtype.UUID
 		pgLeaseToken pgtype.UUID
 		status       string
+		source       string
 		inc          model.Incident
 	)
 	err := s.Scan(
 		&pgID, &inc.Title, &inc.Description, &inc.Services, &inc.RequestID,
 		&inc.WindowStart, &inc.WindowEnd, &status, &inc.AttemptCount, &inc.RetryCount,
 		&inc.NextRunAt, &pgLeaseToken, &inc.LeaseOwner, &inc.LeaseExpiresAt, &inc.LastError,
-		&inc.CreatedAt, &inc.UpdatedAt,
+		&inc.CreatedAt, &inc.UpdatedAt, &source, &inc.AlertGroupKey, &inc.AlertStartedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
 	inc.ID = uuid.UUID(pgID.Bytes)
 	inc.Status = model.Status(status)
+	inc.Source = model.Source(source)
 	if pgLeaseToken.Valid {
 		u := uuid.UUID(pgLeaseToken.Bytes)
 		inc.LeaseToken = &u

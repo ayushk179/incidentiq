@@ -83,10 +83,24 @@ func AccessLog(next http.Handler) http.Handler {
 
 // BodyLimit caps the request body at 64 KB to prevent memory exhaustion.
 // Handlers must check for *http.MaxBytesError when decoding the body.
-func BodyLimit(next http.Handler) http.Handler {
+func BodyLimit(next http.Handler) http.Handler { return BodyLimitExcept()(next) }
+
+// BodyLimitExcept is BodyLimit for every path except the ones listed
+// (exact match), whose handlers must enforce their own limit. A limit set
+// inside a handler cannot raise this one: it would read from a body that
+// is already capped here.
+func BodyLimitExcept(paths ...string) func(http.Handler) http.Handler {
 	const maxBytes = 64 * 1024
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
-		next.ServeHTTP(w, r)
-	})
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			exempt := false
+			for _, p := range paths {
+				exempt = exempt || r.URL.Path == p
+			}
+			if !exempt {
+				r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }

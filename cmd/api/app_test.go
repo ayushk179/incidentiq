@@ -10,6 +10,7 @@ package main
 // so they do not run in parallel (t.Setenv enforces that too).
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -32,6 +33,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 
+	"github.com/ayushk179/incidentiq/internal/alert"
 	"github.com/ayushk179/incidentiq/internal/config"
 	"github.com/ayushk179/incidentiq/internal/db"
 	"github.com/ayushk179/incidentiq/internal/eval"
@@ -611,5 +613,152 @@ func TestDatabaseUnreachable(t *testing.T) {
 	}
 	if took > 3*time.Second {
 		t.Errorf("/ready took %s; a probe needs a prompt answer", took)
+	}
+}
+
+// --- Grafana alert webhook ---------------------------------------------
+
+const webhookSecret = "e2e-webhook-secret-0123456789"
+
+// notification builds a Grafana webhook body for one alert on service.
+func notification(status, service string, startsAt time.Time, summary string) []byte {
+	b, _ := json.Marshal(map[string]any{
+		"receiver": "incidentiq", "status": status, "groupKey": `{}/{}:{alertname="HighErrorRate"}`,
+		"groupLabels": map[string]string{"alertname": "HighErrorRate"}, "truncatedAlerts": 0,
+		"alerts": []map[string]any{{
+			"status": status, "startsAt": startsAt.Format(time.RFC3339Nano), "fingerprint": "abc",
+			"labels":      map[string]string{"alertname": "HighErrorRate", "service": service},
+			"annotations": map[string]string{"summary": summary},
+		}},
+	})
+	return b
+}
+
+// postAlert signs body (unless sig is given) and posts it like Grafana does.
+func postAlert(t *testing.T, a *testApp, body []byte, sig string) (int, map[string]any) {
+	t.Helper()
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	if sig == "" {
+		sig = alert.Sign([]byte(webhookSecret), ts, body)
+	}
+	req, _ := http.NewRequest(http.MethodPost, a.url+"/api/v1/alerts/grafana", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Grafana-Alerting-Timestamp", ts)
+	req.Header.Set("X-Grafana-Alerting-Signature", sig)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	out := map[string]any{}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+func incidentCount(t *testing.T) int {
+	t.Helper()
+	var n int
+	if err := testDB.QueryRow(context.Background(), "SELECT count(*) FROM incidents").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestAlertWebhookDisabledWithoutSecret(t *testing.T) {
+	reset(t)
+	lokiSrv := newFakeLoki(t, "B", nil)
+	geminiSrv, _ := newFakeGemini(t, func(_ int, w http.ResponseWriter, _ *http.Request) { writeAnswer(w, validReportB) })
+	a := startApp(t, lokiSrv.URL, geminiSrv.URL, nil)
+
+	code, _ := postAlert(t, a, notification("firing", "order-service", time.Now(), "x"), "")
+	if code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
+		t.Errorf("webhook without a configured secret: HTTP %d, want 404", code)
+	}
+	if n := incidentCount(t); n != 0 {
+		t.Errorf("%d incidents created", n)
+	}
+}
+
+func TestAlertWebhook(t *testing.T) {
+	reset(t)
+	lokiSrv := newFakeLoki(t, "B", nil)
+	// The window ends now, so the eval case's logs (dated earlier) are
+	// outside it: no errors, and the valid answer is NO_FAILURE_DETECTED.
+	noFailure := `{"verdict":"NO_FAILURE_DETECTED","summary":"No errors were found in the window.","hypotheses":[],` +
+		`"timeline":[],"affectedServices":[],"remediation":[],"uncertainties":[]}`
+	geminiSrv, _ := newFakeGemini(t, func(_ int, w http.ResponseWriter, _ *http.Request) { writeAnswer(w, noFailure) })
+	a := startApp(t, lokiSrv.URL, geminiSrv.URL, map[string]string{"GRAFANA_WEBHOOK_SECRET": webhookSecret})
+
+	started := time.Now().Add(-2 * time.Minute)
+	body := notification("firing", "order-service", started, "Error rate above threshold")
+
+	// Unsigned or wrongly signed: rejected before the body is even parsed.
+	if code, _ := postAlert(t, a, body, "deadbeef"); code != http.StatusUnauthorized {
+		t.Errorf("bad signature: HTTP %d, want 401", code)
+	}
+	if n := incidentCount(t); n != 0 {
+		t.Fatalf("a rejected request created %d incidents", n)
+	}
+
+	// Signed and firing: one investigation, over the alerting service and
+	// everything it calls.
+	code, out := postAlert(t, a, body, "")
+	if code != http.StatusAccepted || out["outcome"] != "created" {
+		t.Fatalf("first delivery: HTTP %d %v, want 202 created", code, out)
+	}
+	id, _ := out["incidentId"].(string)
+	v := waitSettled(t, a, id, 30*time.Second)
+	if v.Status != "COMPLETED" {
+		t.Errorf("alert investigation = %s (%s), want COMPLETED", v.Status, v.LastError)
+	}
+	var services []string
+	var source string
+	if err := testDB.QueryRow(context.Background(), "SELECT services, source FROM incidents WHERE id = $1", id).Scan(&services, &source); err != nil {
+		t.Fatal(err)
+	}
+	if source != "grafana_alert" || strings.Join(services, ",") != "order-service,inventory-service,payment-service" {
+		t.Errorf("incident source %q services %v, want grafana_alert with order-service and its callees", source, services)
+	}
+
+	// Grafana re-sends the firing group (fresh timestamp, fresh signature).
+	code, out = postAlert(t, a, body, "")
+	if code != http.StatusOK || out["outcome"] != "duplicate" || out["incidentId"] != id {
+		t.Errorf("repeat delivery: HTTP %d %v, want 200 duplicate of %s", code, out, id)
+	}
+
+	// Resolved: nothing to investigate.
+	code, out = postAlert(t, a, notification("resolved", "order-service", started, "x"), "")
+	if code != http.StatusOK || out["outcome"] != "skipped" || out["reason"] != "resolved" {
+		t.Errorf("resolved: HTTP %d %v, want 200 skipped/resolved", code, out)
+	}
+
+	// Larger than the API's 64 KiB default is fine here (many alerts)...
+	big := notification("firing", "payment-service", started.Add(-time.Minute), strings.Repeat("x", 100<<10))
+	if code, out := postAlert(t, a, big, ""); code != http.StatusAccepted {
+		t.Errorf("100 KiB notification: HTTP %d %v, want 202", code, out)
+	}
+	// ...but there is still a limit.
+	huge := notification("firing", "payment-service", started, strings.Repeat("x", 2<<20))
+	if code, _ := postAlert(t, a, huge, ""); code != http.StatusRequestEntityTooLarge {
+		t.Errorf("2 MiB notification: HTTP %d, want 413", code)
+	}
+	if n := incidentCount(t); n != 2 {
+		t.Errorf("%d incidents, want 2 (one per alert episode)", n)
+	}
+
+	createIncident(t, a) // an API incident the filter must leave out
+	resp, err := http.Get(a.url + "/api/v1/incidents?source=grafana_alert")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var list struct {
+		Items []struct {
+			Source        string `json:"source"`
+			AlertGroupKey string `json:"alertGroupKey"`
+		} `json:"items"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil || len(list.Items) != 2 || list.Items[0].Source != "grafana_alert" || list.Items[0].AlertGroupKey == "" {
+		t.Errorf("list ?source=grafana_alert = %+v (err %v)", list, err)
 	}
 }

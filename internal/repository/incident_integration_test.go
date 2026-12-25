@@ -716,3 +716,97 @@ func TestGetLatestReport(t *testing.T) {
 		t.Errorf("report fields: %+v", got)
 	}
 }
+
+// alertIncident returns an alert-triggered incident for one alert episode.
+func alertIncident(groupKey string, startedAt time.Time) *model.Incident {
+	inc := newIncident("alert " + groupKey)
+	inc.Source = model.SourceGrafanaAlert
+	inc.AlertGroupKey = &groupKey
+	inc.AlertStartedAt = &startedAt
+	inc.AlertPayload, _ = json.Marshal(map[string]string{"status": "firing", "groupKey": groupKey})
+	return inc
+}
+
+func TestCreateFromAlertIsIdempotent(t *testing.T) {
+	repo := newRepo(t)
+	ctx := context.Background()
+	started := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Minute)
+
+	first := alertIncident("{}:{alertname=\"HighErrorRate\"}", started)
+	created, err := repo.CreateFromAlert(ctx, first)
+	if err != nil || !created {
+		t.Fatalf("first delivery: created=%v err=%v", created, err)
+	}
+	if first.Source != model.SourceGrafanaAlert || first.AlertStartedAt == nil || !first.AlertStartedAt.Equal(started) {
+		t.Errorf("stored alert fields = %v %v", first.Source, first.AlertStartedAt)
+	}
+
+	// Grafana re-sends the same firing group: same key, same episode start.
+	again := alertIncident(*first.AlertGroupKey, started)
+	created, err = repo.CreateFromAlert(ctx, again)
+	if err != nil || created {
+		t.Fatalf("repeat delivery: created=%v err=%v, want existing", created, err)
+	}
+	if again.ID != first.ID {
+		t.Errorf("repeat delivery returned %s, want the existing %s", again.ID, first.ID)
+	}
+
+	// The group fires again later: a new episode, a new investigation.
+	later := alertIncident(*first.AlertGroupKey, started.Add(time.Hour))
+	if created, err := repo.CreateFromAlert(ctx, later); err != nil || !created || later.ID == first.ID {
+		t.Fatalf("new episode: created=%v err=%v", created, err)
+	}
+
+	// The raw notification is kept for audit.
+	var payload string
+	if err := testPool.QueryRow(ctx, "SELECT alert_payload->>'status' FROM incidents WHERE id = $1", first.ID).Scan(&payload); err != nil || payload != "firing" {
+		t.Errorf("alert_payload status = %q, err %v", payload, err)
+	}
+	// API incidents are unaffected by the new columns.
+	api := newIncident("api")
+	mustCreate(t, repo, api)
+	if api.Source != model.SourceAPI || api.AlertGroupKey != nil {
+		t.Errorf("api incident: source %q, group key %v", api.Source, api.AlertGroupKey)
+	}
+
+	src := model.SourceGrafanaAlert
+	res, err := repo.List(ctx, repository.ListParams{Limit: 10, Source: &src})
+	if err != nil || len(res.Items) != 2 {
+		t.Fatalf("list source=grafana_alert: %d items, err %v; want 2", len(res.Items), err)
+	}
+}
+
+// Concurrent deliveries of one notification (Grafana HA replicas, retries)
+// create exactly one incident.
+func TestCreateFromAlertConcurrentDeliveries(t *testing.T) {
+	repo := newRepo(t)
+	started := time.Now().UTC().Truncate(time.Microsecond)
+
+	const n = 10
+	var (
+		wg      sync.WaitGroup
+		mu      sync.Mutex
+		created int
+		ids     = map[uuid.UUID]bool{}
+	)
+	for range n {
+		wg.Go(func() {
+			inc := alertIncident("race", started)
+			ok, err := repo.CreateFromAlert(context.Background(), inc)
+			if err != nil {
+				t.Errorf("CreateFromAlert: %v", err)
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if ok {
+				created++
+			}
+			ids[inc.ID] = true
+		})
+	}
+	wg.Wait()
+	if created != 1 || len(ids) != 1 {
+		t.Errorf("%d created, %d distinct IDs returned; want 1 and 1", created, len(ids))
+	}
+}

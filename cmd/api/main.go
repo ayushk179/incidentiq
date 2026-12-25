@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 
+	"github.com/ayushk179/incidentiq/internal/alert"
 	"github.com/ayushk179/incidentiq/internal/config"
 	"github.com/ayushk179/incidentiq/internal/db"
 	"github.com/ayushk179/incidentiq/internal/handler"
@@ -117,6 +118,8 @@ func run(ctx context.Context) error {
 	return runErr
 }
 
+const alertWebhookPath = "/api/v1/alerts/grafana"
+
 // app is the wired service: HTTP handler, worker pool and reaper. run()
 // owns the process concerns around it (config, database, migrations,
 // signals, the listening server); tests build the same app with newApp, so
@@ -144,6 +147,17 @@ func newApp(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) (*app, 
 	mux.HandleFunc("GET /api/v1/incidents", incidents.List)
 	mux.HandleFunc("POST /api/v1/incidents/{id}/retry", incidents.Retry)
 	mux.HandleFunc("GET /api/v1/incidents/{id}/report", incidents.Report)
+
+	// The alert webhook exists only with a secret: without one there is no
+	// way to tell Grafana from anyone else, and unsigned alerts would let
+	// any caller spend LLM quota. Absent, the route is a plain 404.
+	if cfg.GrafanaWebhookSecret != "" {
+		alerts := handler.NewAlertHandler(svc, alert.Verifier{
+			Secret:  []byte(cfg.GrafanaWebhookSecret),
+			MaxSkew: cfg.GrafanaWebhookMaxSkew,
+		}, cfg.GrafanaWebhookSignatureHeader, cfg.GrafanaWebhookTimestampHeader)
+		mux.HandleFunc("POST "+alertWebhookPath, alerts.Grafana)
+	}
 
 	// Investigation pipeline: Loki client -> fetcher -> correlator ->
 	// context builder (redaction, budget, prompt) -> provider.
@@ -178,7 +192,7 @@ func newApp(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) (*app, 
 			middleware.Recovery,
 			middleware.RequestID,
 			middleware.AccessLog,
-			middleware.BodyLimit,
+			middleware.BodyLimitExcept(alertWebhookPath), // it enforces handler.MaxAlertBody itself
 		),
 		workers: worker.NewPool(repo, processor, worker.Config{
 			Concurrency:   cfg.WorkerConcurrency,

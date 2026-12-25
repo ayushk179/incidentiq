@@ -35,6 +35,7 @@ type IncidentService interface {
 	List(ctx context.Context, params repository.ListParams) (*repository.ListResult, error)
 	Retry(ctx context.Context, id uuid.UUID) (*model.Incident, error)
 	GetReport(ctx context.Context, id uuid.UUID) (*model.InvestigationReport, error)
+	CreateFromAlert(ctx context.Context, in AlertInput) (*AlertResult, error)
 }
 
 // compile-time check

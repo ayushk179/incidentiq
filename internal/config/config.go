@@ -53,6 +53,15 @@ type Config struct {
 	// What one investigation may send to the provider (see ContextBuilder).
 	LLMMaxEvidenceChars int
 	LLMMaxLineChars     int
+
+	// Grafana Alerting webhook. The endpoint exists only when the secret
+	// is set: a missing secret must never mean "accept unsigned alerts".
+	GrafanaWebhookSecret          string // secret: never logged
+	GrafanaWebhookMaxSkew         time.Duration
+	GrafanaWebhookSignatureHeader string
+	GrafanaWebhookTimestampHeader string
+	AlertLookback                 time.Duration // window starts this long before the alert
+	AlertServiceLabel             string        // alert label naming the service
 }
 
 // Load reads configuration from the environment. It returns an error if any
@@ -120,6 +129,8 @@ func Load() (*Config, error) {
 		{"REAPER_INTERVAL", "30s", &cfg.ReaperInterval},
 		{"LOKI_TIMEOUT", "10s", &cfg.LokiTimeout},
 		{"LLM_TIMEOUT", "120s", &cfg.LLMTimeout},
+		{"GRAFANA_WEBHOOK_MAX_SKEW", "5m", &cfg.GrafanaWebhookMaxSkew},
+		{"ALERT_LOOKBACK", "10m", &cfg.AlertLookback},
 	}
 	for _, d := range durations {
 		raw := getEnv(d.key, d.def)
@@ -141,6 +152,14 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("config: SERVICE_DEPENDENCIES: %w", err)
 	}
+
+	cfg.GrafanaWebhookSecret = os.Getenv("GRAFANA_WEBHOOK_SECRET")
+	if s := cfg.GrafanaWebhookSecret; s != "" && len(s) < 16 {
+		return nil, fmt.Errorf("config: GRAFANA_WEBHOOK_SECRET must be at least 16 characters")
+	}
+	cfg.GrafanaWebhookSignatureHeader = getEnv("GRAFANA_WEBHOOK_SIGNATURE_HEADER", "X-Grafana-Alerting-Signature")
+	cfg.GrafanaWebhookTimestampHeader = getEnv("GRAFANA_WEBHOOK_TIMESTAMP_HEADER", "X-Grafana-Alerting-Timestamp")
+	cfg.AlertServiceLabel = getEnv("ALERT_SERVICE_LABEL", "service")
 
 	cfg.LLMProvider = getEnv("LLM_PROVIDER", "mock")
 	cfg.LLMModel = getEnv("LLM_MODEL", "gemini-3.6-flash")
@@ -244,6 +263,10 @@ func (c *Config) LogValue() slog.Value {
 		slog.Bool("gemini_api_key_set", c.GeminiAPIKey != ""),
 		slog.Int("llm_max_evidence_chars", c.LLMMaxEvidenceChars),
 		slog.Int("llm_max_line_chars", c.LLMMaxLineChars),
+		slog.Bool("grafana_webhook_enabled", c.GrafanaWebhookSecret != ""),
+		slog.String("grafana_webhook_max_skew", c.GrafanaWebhookMaxSkew.String()),
+		slog.String("alert_lookback", c.AlertLookback.String()),
+		slog.String("alert_service_label", c.AlertServiceLabel),
 	)
 }
 

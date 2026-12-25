@@ -118,6 +118,12 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-26 | Prompt shows JSON numbers, booleans and null unquoted (Attr.Literal); a redacted value is always a quoted marker | The model could not tell 4942 from "4942"; literals are decoder-validated, so no injection risk | quote everything |
 | 2026-12-26 | Prompt states the actual redaction count by kind, or "No values needed redaction." | The fixed note made the model look for markers that were not there | fixed note |
 | 2026-12-26 | LLM_TIMEOUT 60s → 120s, WORKER_JOB_TIMEOUT 3m → 5m (eval case limit too) | Hydrogen B: 3 requests ≈ 60 s each, all at the limit; Flash G: 127 s for one provider call implies a timed-out request and retry; timed-out requests still use quota. Cost: crash recovery takes job timeout + 1 m = 6 m | keep 60 s; drop retries on timeout |
+| 2026-12-26 | Grafana webhook: HMAC-SHA256 over timestamp:body, timestamp required, ±5 m window, constant-time compare, verify before parsing; route exists only when the secret is set | Unsigned alerts would let anyone spend LLM quota; a body-only signature can be replayed forever | bearer token (Grafana 11 compatible); optional timestamp |
+| 2026-12-26 | Idempotency key (groupKey, earliest startsAt), partial unique index + INSERT … ON CONFLICT DO NOTHING, then read back | At-least-once delivery from the sender; concurrent duplicates handled by the database without locks (10 concurrent deliveries → 1 incident, tested) | SELECT-then-INSERT (races); dedup table |
+| 2026-12-26 | Alert services expand transitively downstream along the call graph | The alert fires where users feel it; the cause is usually downstream | alerting services only; one hop |
+| 2026-12-26 | Alert → incident mapping in the service layer over a source-neutral AlertInput; Grafana specifics in internal/alert + handler | Another alert source adds an adapter only | map in the handler |
+| 2026-12-26 | Webhook route exempt from the 64 KiB middleware limit, enforces 1 MiB itself | A notification carries every alert of its group; a handler limit cannot raise the middleware's | raise the global limit |
+| 2026-12-26 | Demo Grafana 11.3.0 → 13.4.1, alerting provisioned as code (rule, signed contact point with secret from env, group_by alertname) | Webhook HMAC signing needs a newer Grafana; verified live end to end | keep 11.3 with a bearer token |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |

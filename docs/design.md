@@ -141,6 +141,11 @@ number lines L001… → cut long lines → fit the budget → render the prompt
 
 ## Alert ingestion (Grafana Alerting)
 
+*Built 2026-12-26. As built, the differences from the text below: a timestamp header is required
+(Grafana has no default name; ours is `X-Grafana-Alerting-Timestamp`); the endpoint exists only
+when the secret is set; the body limit for this route is 1 MiB; services expand transitively
+downstream; Grafana 13.4.1 in the demo stack. Reference: `docs/api.md`, `docs/architecture.md` §4.1.*
+
 Endpoint: `POST /api/v1/alerts/grafana`, receiving Grafana's default webhook JSON payload.
 
 **Authentication: HMAC-SHA256.** The contact point is configured with a shared secret and

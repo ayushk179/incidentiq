@@ -120,9 +120,20 @@ func (h *IncidentHandler) List(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var sourceFilter *model.Source
+	if s := q.Get("source"); s != "" {
+		src := model.Source(s)
+		if src != model.SourceAPI && src != model.SourceGrafanaAlert {
+			writeError(w, http.StatusBadRequest, "VALIDATION_FAILED", "invalid source value")
+			return
+		}
+		sourceFilter = &src
+	}
+
 	result, err := h.svc.List(r.Context(), repository.ListParams{
 		Limit:  limit,
 		Status: statusFilter,
+		Source: sourceFilter,
 		Cursor: q.Get("cursor"),
 	})
 	if err != nil {

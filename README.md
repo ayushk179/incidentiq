@@ -67,7 +67,7 @@ shown or claims certainty it has no evidence for.
 | Evaluation harness | Built; initial case set (see `PROGRESS.md` → Benchmarks) |
 | Container image, Compose stack, CI | Built |
 | End-to-end failure tests | Built |
-| Grafana alert webhook | Designed, not built |
+| Grafana alert webhook (signed, idempotent) | Built and tested, verified live with Grafana 13.4 |
 | API authentication, metrics, shared rate limiting | Planned |
 | Load testing | Planned, after the functional requirements are settled |
 
@@ -106,6 +106,16 @@ curl -s localhost:8080/api/v1/incidents/<id>/report | jq .
 
 Grafana (logs explorer) runs at <http://localhost:3000>.
 
+**Hands-free:** with `GRAFANA_WEBHOOK_SECRET` set in `.env` (e.g. `openssl rand -hex 32`), the
+provisioned `HighErrorRate` rule fires when services log errors, Grafana sends a signed webhook,
+and an investigation starts by itself, about 30–60 s after a scenario:
+
+```bash
+make scenario-b
+sleep 90
+curl -s "localhost:8080/api/v1/incidents?source=grafana_alert" | jq '.items[0]'
+```
+
 To use a real model, set `LLM_PROVIDER=gemini` and `GEMINI_API_KEY` in `.env` (create a key in
 Google AI Studio), then `make up` again. **Do not send real production logs to a free-tier model
 API**: free tiers may use prompts for training. Redaction reduces the risk; it does not remove it.
@@ -122,8 +132,10 @@ IncidentIQ needs nothing from your services except their logs:
    ALLOWED_SERVICES=checkout,payments,inventory,shipping
    SERVICE_DEPENDENCIES=checkout:payments|inventory;inventory:shipping
    ```
-4. **Point it at Loki and Postgres** (`LOKI_URL`, `DATABASE_URL`) and create incidents through
-   the API (alert ingestion is planned).
+4. **Point it at Loki and Postgres** (`LOKI_URL`, `DATABASE_URL`), then create incidents through
+   the API, or let Grafana Alerting do it: set `GRAFANA_WEBHOOK_SECRET` and add a signed webhook
+   contact point (see [`docs/api.md`](docs/api.md#receive-grafana-alerts) and
+   `grafana/provisioning/alerting/`).
 
 See [`docs/architecture.md`](docs/architecture.md) for how investigations work and how to scale
 them.
@@ -170,6 +182,13 @@ Invalid values stop the process at startup with a clear message. Secrets are nev
 | `LLM_MAX_OUTPUT_TOKENS` | `8192` | Output cap, including reasoning |
 | `LLM_MAX_EVIDENCE_CHARS` | `48000` | Evidence budget per investigation |
 | `LLM_MAX_LINE_CHARS` | `1000` | Longer lines are cut |
+| **Alert webhook** | | |
+| `GRAFANA_WEBHOOK_SECRET` | — | Enables `POST /api/v1/alerts/grafana`; shared with Grafana's contact point (≥ 16 chars); never logged |
+| `GRAFANA_WEBHOOK_MAX_SKEW` | `5m` | Maximum age of a signed request (replay protection) |
+| `GRAFANA_WEBHOOK_SIGNATURE_HEADER` | `X-Grafana-Alerting-Signature` | Signature header |
+| `GRAFANA_WEBHOOK_TIMESTAMP_HEADER` | `X-Grafana-Alerting-Timestamp` | Timestamp header (must also be set in Grafana) |
+| `ALERT_LOOKBACK` | `10m` | Investigation window starts this long before the alert |
+| `ALERT_SERVICE_LABEL` | `service` | Alert label naming the service |
 
 ---
 

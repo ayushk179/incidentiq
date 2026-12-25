@@ -1,0 +1,65 @@
+# Grafana Alerting → IncidentIQ, provisioned as code.
+#
+# Flow: a rule counts ERROR lines per service in Loki; each service over the
+# threshold is one alert instance labelled `service`. The notification
+# policy groups instances by alertname, so a cascade (several services
+# erroring at once) arrives as ONE notification and becomes one
+# investigation. The webhook is signed (HMAC-SHA256 over timestamp + ":" +
+# body); the secret comes from the environment, never from this file.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: incidentiq
+    folder: IncidentIQ
+    interval: 30s
+    rules:
+      - uid: incidentiq-high-error-rate
+        title: HighErrorRate
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 120, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              expr: sum by (service) (count_over_time({level="ERROR"}[1m]))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        noDataState: OK # no error lines at all is the healthy case
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: '{{ $labels.service }} is logging errors'
+        labels:
+          team: demo
+
+contactPoints:
+  - orgId: 1
+    name: incidentiq
+    receivers:
+      - uid: incidentiq-webhook
+        type: webhook
+        disableResolveMessage: true # resolved notifications would be skipped anyway
+        settings:
+          url: http://api:8080/api/v1/alerts/grafana
+          httpMethod: POST
+          hmacConfig:
+            secret: $GRAFANA_WEBHOOK_SECRET
+            header: X-Grafana-Alerting-Signature
+            timestampHeader: X-Grafana-Alerting-Timestamp
+
+policies:
+  - orgId: 1
+    receiver: incidentiq
+    group_by: ['alertname']
+    group_wait: 30s      # let a cascade's alerts land in one notification
+    group_interval: 1m
+    repeat_interval: 4h  # re-sends are deduplicated by IncidentIQ anyway

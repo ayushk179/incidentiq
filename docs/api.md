@@ -128,8 +128,8 @@ Errors: `400 INVALID_JSON`, `400 VALIDATION_FAILED`, `413 BODY_TOO_LARGE`.
 }
 ```
 
-Creating is not idempotent: two identical requests create two investigations. (Alert ingestion
-will deduplicate by alert group; see [Planned](#planned-endpoints).)
+Creating is not idempotent: two identical requests create two investigations. (The alert
+webhook is idempotent per alert episode; see [Receive Grafana alerts](#receive-grafana-alerts).)
 
 ---
 
@@ -152,12 +152,14 @@ will deduplicate by alert group; see [Planned](#planned-endpoints).)
   "retryCount": 0,
   "nextRunAt": "2026-12-25T12:06:31.412Z",
   "lastError": "fetch logs: fetch: all 3 error-line queries failed: no logs could be fetched: …",
+  "source": "api",
   "createdAt": "2026-12-25T12:06:20.101Z",
   "updatedAt": "2026-12-25T12:06:21.412Z"
 }
 ```
 
-`requestId` appears if one was given. `lastError` appears after a failed attempt and is cleared
+`source` is `api` or `grafana_alert`; alert incidents also carry `alertGroupKey` and
+`alertStartedAt` (the alert episode). `requestId` appears if one was given. `lastError` appears after a failed attempt and is cleared
 on success or manual retry. Internal lease fields are never exposed.
 
 Errors: `400 INVALID_ID`, `404 NOT_FOUND`.
@@ -174,6 +176,7 @@ Newest first.
 |---|---|---|
 | `limit` | 20 | 1–100 |
 | `status` | all | `PENDING`, `IN_PROGRESS`, `COMPLETED` or `FAILED` |
+| `source` | all | `api` or `grafana_alert` |
 | `cursor` | — | `nextCursor` from the previous page, passed back unchanged |
 
 **200 OK**
@@ -289,6 +292,61 @@ both succeed.
 
 ---
 
+### Receive Grafana alerts
+
+`POST /api/v1/alerts/grafana`
+
+Starts an investigation when Grafana Alerting fires, with no human involved. Configure a Grafana
+**webhook contact point** pointing here (provisioned for the demo stack in
+`grafana/provisioning/alerting/`). The endpoint **exists only when `GRAFANA_WEBHOOK_SECRET` is
+set**; otherwise it returns 404, so a missing secret can never mean "accept unsigned alerts".
+
+**Authentication: HMAC signature (required).** In the contact point's *HMAC signature* settings,
+set the same secret, the signature header (`X-Grafana-Alerting-Signature`) and a **timestamp
+header** (`X-Grafana-Alerting-Timestamp`; Grafana has no default, so it must be set). Grafana then
+sends `hex(HMAC-SHA256(secret, timestamp + ":" + body))`. IncidentIQ:
+
+1. reads the raw body (up to 1 MiB; the 64 KiB API limit does not apply here),
+2. rejects a missing or malformed timestamp, or one more than `GRAFANA_WEBHOOK_MAX_SKEW`
+   (default 5 m) from its own clock, which blocks replays of captured requests,
+3. recomputes the HMAC and compares in constant time,
+4. only then parses the JSON.
+
+Failures return `401 INVALID_SIGNATURE` with no detail; the reason is logged. Header names are
+configurable (`GRAFANA_WEBHOOK_SIGNATURE_HEADER`, `GRAFANA_WEBHOOK_TIMESTAMP_HEADER`).
+Requires a Grafana version with webhook HMAC signing; the demo stack runs 13.4.1, verified live.
+
+**From notification to investigation**
+
+| Rule | Behaviour |
+|---|---|
+| Status | Only `firing` notifications start investigations; `resolved` is acknowledged and skipped |
+| One per episode | Idempotency key = (`groupKey`, earliest `startsAt` of the group's firing alerts). Grafana re-sends a firing group on its repeat interval and when the group changes; those map to the existing investigation. When the group fires again later, the new start time makes it a new episode |
+| Services | The alerts' `service` label (`ALERT_SERVICE_LABEL`), restricted to `ALLOWED_SERVICES`, **plus every service they call** (transitively, through `SERVICE_DEPENDENCIES`): the symptom is where users notice, the cause is often downstream. If no known service remains, the notification is skipped |
+| Window | From `ALERT_LOOKBACK` (default 10 m) before the earliest `startsAt` to the time received, capped to the most recent `MAX_WINDOW` |
+| Title, description | From `alertname` and the alerts' `summary`/`description` annotations; the description also lists the services added from the call graph. The model reads these as the symptom |
+| Request ID | None: the investigation discovers the failing requests itself |
+| Audit | The notification is stored with the incident (not returned by the API) |
+
+Group alerts by `alertname` in the notification policy, with a short `group_wait` (e.g. 30 s), so a
+cascade of alerts from several services arrives as **one** notification and one investigation.
+
+**Responses** are chosen for the sender's retry behaviour:
+
+| HTTP | Body | Meaning |
+|---|---|---|
+| 202 | `{"outcome":"created","incidentId":"…","status":"PENDING"}` + `Location` | Investigation started |
+| 200 | `{"outcome":"duplicate","incidentId":"…","status":"…"}` | This episode is already investigated; retrying changes nothing |
+| 200 | `{"outcome":"skipped","reason":"resolved"}` | Also `no_firing_alerts`, `no_known_services` |
+| 400 | `INVALID_JSON`, `VALIDATION_FAILED` (no `groupKey`) | Will never succeed as sent |
+| 401 | `INVALID_SIGNATURE` | Bad or missing signature, or stale timestamp |
+| 413 | `BODY_TOO_LARGE` | Over 1 MiB |
+
+If Grafana reports `truncatedAlerts > 0` (its *Max Alerts* setting), the missing alerts are
+logged; the investigation still runs on the alerts received.
+
+---
+
 ### Health and readiness
 
 | Endpoint | 200 means | Otherwise | Use as |
@@ -318,12 +376,3 @@ Poll every few seconds, with backoff for long waits. A `PENDING` incident with a
 waiting to be retried; its `nextRunAt` says when.
 
 ---
-
-## Planned endpoints
-
-Designed, not built. See [`design.md`](design.md#alert-ingestion-grafana-alerting).
-
-| Endpoint | Purpose |
-|---|---|
-| `POST /api/v1/alerts/grafana` | Receive Grafana Alerting webhooks. HMAC-SHA256 signature over timestamp and body, replay window, one investigation per alert group (idempotent on group key and start time), services taken from alert labels and expanded along the call graph. `202` created, `200` duplicate or skipped, `401` bad signature. |
-| `source` filter on list | Filter incidents by origin (`api`, `grafana_alert`). |

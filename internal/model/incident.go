@@ -16,6 +16,14 @@ const (
 	StatusFailed     Status = "FAILED"
 )
 
+// Source says what created an incident.
+type Source string
+
+const (
+	SourceAPI          Source = "api"
+	SourceGrafanaAlert Source = "grafana_alert"
+)
+
 // CanTransitionTo reports whether a transition from s to next is valid.
 func (s Status) CanTransitionTo(next Status) bool {
 	switch s {
@@ -47,6 +55,14 @@ type Incident struct {
 	LastError      *string    `json:"lastError,omitempty"`
 	CreatedAt      time.Time  `json:"createdAt"`
 	UpdatedAt      time.Time  `json:"updatedAt"`
+
+	// Source is api or grafana_alert. For alerts, the group key and the
+	// earliest startsAt identify the alert episode (idempotency key), and
+	// the raw notification is kept for audit (not returned by the API).
+	Source         Source          `json:"source"`
+	AlertGroupKey  *string         `json:"alertGroupKey,omitempty"`
+	AlertStartedAt *time.Time      `json:"alertStartedAt,omitempty"`
+	AlertPayload   json.RawMessage `json:"-"`
 }
 
 type Verdict string

@@ -94,13 +94,15 @@ func TestLogValueHidesKey(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://user:dbpass@db/x")
 	t.Setenv("LLM_PROVIDER", "gemini")
 	t.Setenv("GEMINI_API_KEY", "AIza-secret-key")
+	t.Setenv("GRAFANA_WEBHOOK_SECRET", "webhook-secret-0123456789")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var buf strings.Builder
 	slog.New(slog.NewJSONHandler(&buf, nil)).Info("starting", "config", cfg)
-	if strings.Contains(buf.String(), "AIza-secret-key") || strings.Contains(buf.String(), "dbpass") {
+	if strings.Contains(buf.String(), "AIza-secret-key") || strings.Contains(buf.String(), "dbpass") ||
+		strings.Contains(buf.String(), "webhook-secret") {
 		t.Errorf("secret in log: %s", buf.String())
 	}
 	if !strings.Contains(buf.String(), `"gemini_api_key_set":true`) {

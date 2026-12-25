@@ -33,9 +33,13 @@ services:
       - loki
 
   grafana:
-    image: grafana/grafana:11.3.0
+    # 13.x signs webhooks (HMAC); the alert contact point relies on it.
+    image: grafana/grafana:13.4.1
     ports:
       - "3000:3000"
+    environment:
+      # Read by grafana/provisioning/alerting (contact point signature).
+      GRAFANA_WEBHOOK_SECRET: ${GRAFANA_WEBHOOK_SECRET:-}
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning
     depends_on:
@@ -96,6 +100,8 @@ services:
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       LLM_MODEL: ${LLM_MODEL:-gemini-3.6-flash}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Enables POST /api/v1/alerts/grafana; must match Grafana's.
+      GRAFANA_WEBHOOK_SECRET: ${GRAFANA_WEBHOOK_SECRET:-}
     depends_on:
       postgres:
         condition: service_healthy
