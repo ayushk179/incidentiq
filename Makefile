@@ -15,7 +15,7 @@ up:
 
 # Everything except the API, for local development with `make run`.
 deps:
-	docker compose up -d --build postgres loki alloy grafana order-service payment-service inventory-service
+	docker compose up -d --build postgres loki alloy prometheus grafana order-service payment-service inventory-service
 	docker compose stop api 2>/dev/null || true
 
 down:

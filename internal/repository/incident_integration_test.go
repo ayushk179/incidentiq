@@ -810,3 +810,44 @@ func TestCreateFromAlertConcurrentDeliveries(t *testing.T) {
 		t.Errorf("%d created, %d distinct IDs returned; want 1 and 1", created, len(ids))
 	}
 }
+
+// Not parallel: it counts every active row in the shared database.
+func TestQueueState(t *testing.T) {
+	repo := newRepo(t)
+	ctx := context.Background()
+	if _, err := testPool.Exec(ctx, "DELETE FROM incidents"); err != nil {
+		t.Fatal(err)
+	}
+
+	due := newIncident("due for 2 minutes")
+	due.NextRunAt = time.Now().Add(-2 * time.Minute)
+	mustCreate(t, repo, due)
+	later := newIncident("not yet due")
+	later.NextRunAt = time.Now().Add(time.Hour)
+	mustCreate(t, repo, later)
+	running := newIncident("running")
+	mustCreate(t, repo, running)
+	setStatus(t, running.ID, model.StatusInProgress)
+	done := newIncident("done")
+	mustCreate(t, repo, done)
+	setStatus(t, done.ID, model.StatusCompleted)
+
+	qs, err := repo.QueueState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if qs.Pending != 2 || qs.InProgress != 1 {
+		t.Errorf("pending %d, in progress %d; want 2, 1", qs.Pending, qs.InProgress)
+	}
+	// The due job has waited about 2 minutes; the future one does not count.
+	if qs.OldestDue < 110*time.Second || qs.OldestDue > 3*time.Minute {
+		t.Errorf("oldest due = %s, want about 2m", qs.OldestDue)
+	}
+
+	// Only jobs waiting for a later retry: nothing is overdue. (Without the
+	// due filter the age would be negative: now minus a future time.)
+	setStatus(t, due.ID, model.StatusCompleted)
+	if qs, err = repo.QueueState(ctx); err != nil || qs.OldestDue != 0 {
+		t.Errorf("oldest due with only future jobs = %s (err %v), want 0", qs.OldestDue, err)
+	}
+}

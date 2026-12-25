@@ -279,3 +279,48 @@ func TestProcessorProviderError(t *testing.T) {
 		t.Errorf("err = %v, want the provider's error (not a validation failure)", err)
 	}
 }
+
+type recordingObserver struct {
+	stages []string
+	calls  []string // provider/outcome
+	tokens [2]int
+}
+
+func (r *recordingObserver) Stage(stage string, _ time.Duration) { r.stages = append(r.stages, stage) }
+func (r *recordingObserver) LLMCall(provider, outcome string, _ time.Duration) {
+	r.calls = append(r.calls, provider+"/"+outcome)
+}
+func (r *recordingObserver) LLMTokens(_ string, prompt, completion int) {
+	r.tokens[0] += prompt
+	r.tokens[1] += completion
+}
+
+func TestProcessorObserver(t *testing.T) {
+	t.Parallel()
+	run := func(p Provider) *recordingObserver {
+		obs := &recordingObserver{}
+		proc := NewProcessor(NewFetcher(&fakeQuerier{logs: scenarioB()}, FetchConfig{}),
+			newCorrelator(), newBuilder(ContextConfig{}), p, discardLogger).WithObserver(obs)
+		_, _ = proc.Process(context.Background(), &model.Incident{Services: services, WindowStart: t0, WindowEnd: t0.Add(time.Hour)})
+		return obs
+	}
+
+	// Answer, repair: two calls (no HTTP records: counted once each), tokens summed.
+	obs := run(&scriptedProvider{outputs: []string{badOutput, goodOutput}})
+	if strings.Join(obs.stages, ",") != "fetch,correlate,context,llm" {
+		t.Errorf("stages = %v", obs.stages)
+	}
+	if strings.Join(obs.calls, ",") != "scripted/ok,scripted/ok" || obs.tokens != [2]int{200, 40} {
+		t.Errorf("calls = %v, tokens = %v", obs.calls, obs.tokens)
+	}
+
+	// A failed analysis reports each HTTP request it made, with its outcome.
+	failing := &scriptedProvider{err: &CallsError{Err: errors.New("quota"),
+		Calls: []ProviderCall{{Outcome: "http_503"}, {Outcome: "quota_day"}}}}
+	if got := strings.Join(run(failing).calls, ","); got != "scripted/http_503,scripted/quota_day" {
+		t.Errorf("failed calls = %s", got)
+	}
+	if got := strings.Join(run(&scriptedProvider{err: errors.New("x")}).calls, ","); got != "scripted/error" {
+		t.Errorf("plain error = %s", got)
+	}
+}

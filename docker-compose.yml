@@ -42,8 +42,22 @@ services:
       GRAFANA_WEBHOOK_SECRET: ${GRAFANA_WEBHOOK_SECRET:-}
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       - loki
+      - prometheus
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    ports:
+      - "9090:9090"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=2d
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # the API under `make run`
 
   order-service:
     build:
@@ -105,6 +119,8 @@ services:
       # API keys (hashes only; `make dev-key`). Without them the API refuses to start.
       API_KEYS: ${API_KEYS:-}
       API_AUTH_DISABLED: ${API_AUTH_DISABLED:-false}
+      # Internal only: Prometheus scrapes api:9091; not published to the host.
+      METRICS_ADDR: ":9091"
     depends_on:
       postgres:
         condition: service_healthy

@@ -166,6 +166,7 @@ flowchart TB
 | `internal/loki` | LogQL building, paginated `query_range` with retries and truncation detection | `net/http` |
 | `internal/llm/gemini` | Gemini REST client: structured output, retries, quota handling, rate limiting | `net/http` |
 | `internal/eval` + `cmd/eval` | Offline evaluation harness over recorded and synthetic cases | `investigation` |
+| `internal/metrics` | Prometheus collectors, own registry; observers for worker, pipeline, webhook; HTTP and Loki instrumentation; queue collector | `prometheus/client_golang` |
 
 Design rules that hold across packages:
 
@@ -176,7 +177,11 @@ Design rules that hold across packages:
   against real Postgres and fake HTTP dependencies (`cmd/api/app_test.go`).
 - **Standard library first.** HTTP routing is `net/http.ServeMux`; logging is `log/slog`
   JSON; the LLM and Loki clients are plain `net/http`. Third-party code is limited to the
-  Postgres driver, migrations, UUIDs and test containers.
+  Postgres driver, migrations, UUIDs, Prometheus client and test containers.
+- **Only `main` knows about Prometheus.** The worker, the pipeline and the webhook handler
+  each declare a small observer interface (`worker.Observer`, `investigation.Observer`,
+  `handler.AlertObserver`); `*metrics.Metrics` satisfies all three implicitly, and each
+  package defaults to a no-op, so tests need no metrics at all.
 
 ---
 
@@ -519,6 +524,45 @@ ideas) or a broker with an outbox would be the next step; see §9.
 
 ---
 
+## 7.1 Observability of IncidentIQ itself
+
+Metrics are served on a **separate listener** (`METRICS_ADDR`, default `:9091`), scraped from
+inside the network and never exposed with the public API, so they need no API key. The demo
+stack runs Prometheus and a provisioned Grafana dashboard (*IncidentIQ* folder).
+
+| Question | Metric (prefix `incidentiq_`) |
+|---|---|
+| Is the queue backing up? | `queue_jobs{status}`, `queue_oldest_due_seconds`, `queue_up` |
+| Are investigations succeeding, how fast? | `investigations_total{outcome}`, `investigation_duration_seconds{outcome}` |
+| Which stage is slow? | `stage_duration_seconds{stage=fetch\|correlate\|context\|llm}` |
+| Is the model failing, and why? | `llm_requests_total{provider,outcome}`, `llm_request_duration_seconds`, `llm_tokens_total{direction}` |
+| Is the log store healthy? | `loki_requests_total{outcome}`, `loki_request_duration_seconds` |
+| Are alerts arriving, are they forged? | `alerts_total{outcome=created\|duplicate\|skipped\|rejected\|invalid\|error}` |
+| API traffic and latency | `http_requests_total{route,method,code}`, `http_request_duration_seconds` |
+| Process health | Go runtime and process collectors |
+
+Design choices:
+
+- **Bounded labels only.** `route` is the mux pattern (`GET /api/v1/incidents/{id}`), resolved
+  by asking the muxes, never the raw path; no incident, request or client IDs. Every distinct
+  label value is a new time series kept for the retention period, so an ID label would grow
+  storage with traffic. Tested: polling many incidents yields one series.
+- **The queue is read from the database at scrape time** (a custom collector, 1 s timeout), so
+  every replica reports the same true state. Only active rows are counted; finished incidents
+  are covered by `investigations_total`. If the database does not answer, `queue_up` is 0 and
+  the queue gauges are absent, not zero: "0 pending" would be false. The rest of `/metrics`
+  still works.
+- **`queue_oldest_due_seconds`** measures waiting for a worker (only jobs past `next_run_at`),
+  so jobs deliberately waiting for a retry backoff do not look stuck.
+- **LLM outcomes reuse the per-request classification** (`ok`, `timeout`, `rate_limited`,
+  `quota_day`, `http_<code>`, ...), including requests of failed analyses.
+- **Suggested alert:** `max(incidentiq_queue_oldest_due_seconds) > 600` (workers stuck or
+  saturated) and `min(incidentiq_queue_up) == 0`. Not provisioned in the demo: its only
+  contact point is IncidentIQ's own webhook, and an operational alert must not start an
+  investigation of itself.
+
+---
+
 ## 8. Data model
 
 Two tables (full DDL in [`design.md`](design.md) and `migrations/`):
@@ -608,9 +652,6 @@ the first limit. When it is:
   investigation, not ten. Group by time and call-graph connectivity before creating incidents.
 - **Multi-tenancy.** Tenant ID on every row and query; per-tenant service allow-lists, budgets
   and quotas; per-tenant log-store credentials.
-- **Observability of IncidentIQ itself.** Prometheus metrics: queue depth and age, claim latency,
-  attempts, reaped jobs, permanent failures by cause, LLM latency, tokens and cost, validation
-  repair rate, report verdict distribution.
 - **Heartbeat leases** for unbounded, multi-step investigations; **release on shutdown** for
   faster requeue during frequent deploys (both in [`job-queue.md`](job-queue.md)).
 - **Feedback loop.** Let responders mark a report correct or wrong; feed confirmed incidents
@@ -670,7 +711,8 @@ tweak. Results so far are in `PROGRESS.md` under Benchmarks.
 - **Clock skew** beyond the small tolerance can misorder events across services.
 - **Discovery ranking** has no historical baseline: a new error steady across the whole window
   is treated as noise (§5.1).
-- **Per-process LLM rate limit**; replicas need a shared limiter (§9.2).
+- **Per-process LLM rate limit**; replicas need a shared limiter (§9.2). Deferred until more
+  than two replicas: the design (one Postgres row, GCRA, database clock) is in `PROGRESS.md`.
 - **Per-investigation log-store concurrency**; no global cap yet (§9.2).
 - **Authentication without authorisation:** every API client can use every endpoint (§10).
 - **One alert source** (Grafana). Others (Alertmanager, PagerDuty) need only a payload adapter

@@ -69,7 +69,8 @@ shown or claims certainty it has no evidence for.
 | End-to-end failure tests | Built |
 | Grafana alert webhook (signed, idempotent) | Built and tested, verified live with Grafana 13.4 |
 | API authentication (API keys, hashed, fail-closed) | Built and tested |
-| Metrics, shared rate limiting | Planned |
+| Prometheus metrics + Grafana dashboard | Built and tested, verified live |
+| Shared LLM rate limiter | Deferred until more than two replicas (design in PROGRESS.md) |
 | Load testing | Planned, after the functional requirements are settled |
 
 ---
@@ -108,7 +109,9 @@ curl -s -X POST localhost:8080/api/v1/incidents -H "Authorization: Bearer $IQ_AP
 curl -s -H "Authorization: Bearer $IQ_API_KEY" localhost:8080/api/v1/incidents/<id>/report | jq .
 ```
 
-Grafana (logs explorer) runs at <http://localhost:3000>.
+Grafana runs at <http://localhost:3000>: logs (Explore → Loki) and the **IncidentIQ** dashboard
+(queue, investigations, LLM and log-store outcomes, alerts, API). Prometheus is at
+<http://localhost:9090>; the API's metrics are on its internal port 9091.
 
 **Hands-free:** with `GRAFANA_WEBHOOK_SECRET` set in `.env` (e.g. `openssl rand -hex 32`), the
 provisioned `HighErrorRate` rule fires when services log errors, Grafana sends a signed webhook,
@@ -156,6 +159,7 @@ Invalid values stop the process at startup with a clear message. Secrets are nev
 | **Server** | | |
 | `DATABASE_URL` | — (required) | PostgreSQL connection string |
 | `HTTP_ADDR` | `:8080` | Listen address |
+| `METRICS_ADDR` | `:9091` | Prometheus `/metrics` listener, internal only (no API key); empty disables |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `ALLOWED_SERVICES` | demo services | Comma-separated services that may be investigated |
 | `MAX_WINDOW` | `1h` | Longest investigation window |

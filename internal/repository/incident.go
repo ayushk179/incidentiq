@@ -552,3 +552,31 @@ func toNullableUUID(u *uuid.UUID) pgtype.UUID {
 	}
 	return pgtype.UUID{Bytes: *u, Valid: true}
 }
+
+// QueueState is the active part of the job queue.
+type QueueState struct {
+	Pending, InProgress int
+	OldestDue           time.Duration // oldest PENDING job past its next_run_at; 0 if none
+}
+
+// QueueState reads it in one statement, using the database clock (the one
+// clock every replica agrees on). It touches only active rows; finished
+// incidents, the bulk of the table over time, are not counted here.
+func (r *PostgresIncidentRepo) QueueState(ctx context.Context) (QueueState, error) {
+	var (
+		qs     QueueState
+		oldest float64
+	)
+	err := r.pool.QueryRow(ctx, `
+		SELECT count(*) FILTER (WHERE status = 'PENDING'),
+		       count(*) FILTER (WHERE status = 'IN_PROGRESS'),
+		       coalesce(extract(epoch FROM now() - min(next_run_at)
+		                FILTER (WHERE status = 'PENDING' AND next_run_at <= now())), 0)::float8
+		FROM incidents
+		WHERE status IN ('PENDING', 'IN_PROGRESS')`).Scan(&qs.Pending, &qs.InProgress, &oldest)
+	if err != nil {
+		return QueueState{}, fmt.Errorf("repository: queue state: %w", err)
+	}
+	qs.OldestDue = time.Duration(oldest * float64(time.Second))
+	return qs, nil
+}

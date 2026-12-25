@@ -58,7 +58,18 @@ type Config struct {
 	MaxAttempts   int           // attempts before an incident becomes FAILED
 	ShutdownGrace time.Duration // how long in-flight jobs may run after shutdown starts
 	Owner         string        // written to lease_owner, identifies this process
+	Observer      Observer      // optional: metrics
 }
+
+// Observer is told how each attempt ended. Outcomes: completed, retry,
+// failed, abandoned (shutdown), lease_lost, settle_error.
+type Observer interface {
+	InvestigationSettled(outcome string, d time.Duration)
+}
+
+type noObserver struct{}
+
+func (noObserver) InvestigationSettled(string, time.Duration) {}
 
 // Pool runs Config.Concurrency independent claim-process loops.
 //
@@ -75,6 +86,9 @@ type Pool struct {
 }
 
 func NewPool(store JobStore, p Processor, cfg Config, logger *slog.Logger) *Pool {
+	if cfg.Observer == nil {
+		cfg.Observer = noObserver{}
+	}
 	return &Pool{
 		store:     store,
 		processor: p,
@@ -184,9 +198,12 @@ func (p *Pool) process(jobCtx context.Context, log *slog.Logger, inc *model.Inci
 	elapsed := time.Since(start)
 	log = log.With("duration_ms", elapsed.Milliseconds())
 
+	observe := func(outcome string) { p.cfg.Observer.InvestigationSettled(outcome, elapsed) }
+
 	if err != nil && jobCtx.Err() != nil {
 		// Cancelled by shutdown, not by the job timeout. Shutdown is not the
 		// job's fault, so do not record a failure.
+		observe("abandoned")
 		log.Warn("investigation abandoned at shutdown; lease will expire and the reaper will requeue it")
 		return
 	}
@@ -201,11 +218,14 @@ func (p *Pool) process(jobCtx context.Context, log *slog.Logger, inc *model.Inci
 		rep.DurationMS = int(elapsed.Milliseconds())
 		switch err := p.store.Complete(settleCtx, inc.ID, token, rep); {
 		case errors.Is(err, repository.ErrLeaseLost):
+			observe("lease_lost")
 			log.Warn("investigation finished but lease was lost; result discarded")
 		case err != nil:
 			// The lease will expire and the job will be retried.
+			observe("settle_error")
 			log.Error("saving investigation result failed", "error", err)
 		default:
+			observe("completed")
 			log.Info("investigation completed", "verdict", rep.Verdict)
 		}
 		return
@@ -219,14 +239,19 @@ func (p *Pool) process(jobCtx context.Context, log *slog.Logger, inc *model.Inci
 	status, ferr := p.store.Fail(settleCtx, inc.ID, token, err.Error(), maxAttempts, backoff)
 	switch {
 	case errors.Is(ferr, repository.ErrLeaseLost):
+		observe("lease_lost")
 		log.Warn("investigation failed and lease was lost", "error", err)
 	case ferr != nil:
+		observe("settle_error")
 		log.Error("recording failure failed", "error", err, "record_error", ferr)
 	case status == model.StatusFailed && maxAttempts == 0:
+		observe("failed")
 		log.Error("investigation failed with a non-retryable error", "error", err)
 	case status == model.StatusFailed:
+		observe("failed")
 		log.Error("investigation failed permanently", "error", err, "max_attempts", p.cfg.MaxAttempts)
 	default:
+		observe("retry")
 		log.Warn("investigation failed; will retry", "error", err, "retry_in", backoff.String())
 	}
 }

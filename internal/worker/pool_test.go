@@ -178,6 +178,7 @@ func TestPoolSettlesOutcomes(t *testing.T) {
 		completeErr  error
 		wantComplete bool
 		wantFailMsg  string // substring; "" means Fail must not be called
+		wantOutcome  string // reported to the Observer
 	}{
 		{
 			name: "success completes with duration",
@@ -186,6 +187,7 @@ func TestPoolSettlesOutcomes(t *testing.T) {
 				return okReport(), nil
 			}),
 			wantComplete: true,
+			wantOutcome:  "completed",
 		},
 		{
 			name: "error fails",
@@ -193,6 +195,7 @@ func TestPoolSettlesOutcomes(t *testing.T) {
 				return nil, errors.New("loki down")
 			}),
 			wantFailMsg: "loki down",
+			wantOutcome: "retry",
 		},
 		{
 			name: "job timeout fails",
@@ -201,21 +204,25 @@ func TestPoolSettlesOutcomes(t *testing.T) {
 				return nil, ctx.Err()
 			}),
 			wantFailMsg: "deadline exceeded",
+			wantOutcome: "retry",
 		},
 		{
 			name:        "panic fails",
 			proc:        processorFunc(func(context.Context, *model.Incident) (*model.InvestigationReport, error) { panic("boom") }),
 			wantFailMsg: "processor panic: boom",
+			wantOutcome: "retry",
 		},
 		{
 			name:        "nil report fails",
 			proc:        processorFunc(func(context.Context, *model.Incident) (*model.InvestigationReport, error) { return nil, nil }),
 			wantFailMsg: "no report",
+			wantOutcome: "retry",
 		},
 		{
 			name:        "lease lost on complete is not turned into a failure",
 			proc:        succeed,
 			completeErr: repository.ErrLeaseLost,
+			wantOutcome: "lease_lost",
 		},
 	}
 	for _, tt := range tests {
@@ -226,12 +233,18 @@ func TestPoolSettlesOutcomes(t *testing.T) {
 				store := newFakeStore(job)
 				store.completeErr = tt.completeErr
 
-				cancel, done := startPool(NewPool(store, tt.proc, testConfig(1), discard))
+				obs := &recordingObserver{}
+				cfg := testConfig(1)
+				cfg.Observer = obs
+				cancel, done := startPool(NewPool(store, tt.proc, cfg, discard))
 				time.Sleep(2 * time.Minute) // past the 1m job timeout, in fake time
 				synctest.Wait()
 				cancel()
 				<-done
 
+				if got := obs.get(); len(got) != 1 || got[0] != tt.wantOutcome {
+					t.Errorf("observed %v, want [%s]", got, tt.wantOutcome)
+				}
 				completed, failed := store.snapshot()
 				rep, ok := completed[job.ID]
 				if ok != tt.wantComplete {
@@ -437,4 +450,21 @@ func TestPoolPermanentErrorsFailAtOnce(t *testing.T) {
 			})
 		})
 	}
+}
+
+type recordingObserver struct {
+	mu       sync.Mutex
+	outcomes []string
+}
+
+func (r *recordingObserver) InvestigationSettled(outcome string, _ time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.outcomes = append(r.outcomes, outcome)
+}
+
+func (r *recordingObserver) get() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.outcomes...)
 }

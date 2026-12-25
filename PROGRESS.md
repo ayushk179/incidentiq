@@ -131,6 +131,10 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-26 | Keys configured as SHA-256 hashes; several per client; fail closed without keys unless API_AUTH_DISABLED=true | Leaked config does not leak keys; rotation without downtime; a forgotten setting must not open the API | raw keys in env; bcrypt (needless for random keys); open by default |
 | 2026-12-26 | All /api/ routes on one sub-router behind the auth middleware; webhook registered more specifically on the outer mux | New routes protected by default; unknown /api/ paths give 401, not 404 | wrap each route |
 | 2026-12-26 | Shared LLM rate limiter deferred until the API runs on more than 2 pods | Per-process LLM_RPM is enough at 1-2 replicas; design kept: one Postgres row with GCRA (next_slot = greatest(next_slot, now()) + 60s/RPM, database clock), daily counter row for RPD, fail fast when the slot is past the job deadline | build now |
+| 2026-12-26 | Prometheus metrics on a separate listener (:9091), own registry, observer interfaces per package | Internal scrape without exposing metrics on the public API or needing a key; no global state; only main imports Prometheus | /metrics on the API port behind auth; global default registry |
+| 2026-12-26 | Route label = mux pattern resolved by asking the muxes; no ID labels | Unbounded label values grow Prometheus without limit; the pattern a mux sets lives on its own request copy, invisible to outer middleware | raw path; r.Pattern read after serving |
+| 2026-12-26 | Queue gauges read from Postgres at scrape time (custom collector, 1 s timeout); absent, not zero, when the DB is down | True cross-replica state; "0 pending" during an outage would be false | per-process counters |
+| 2026-12-26 | Demo: Prometheus v3.17.0 + provisioned Grafana dashboard; queue alert documented, not provisioned | The only contact point is IncidentIQ's webhook: an ops alert must not trigger an investigation | provision with a dummy receiver |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |

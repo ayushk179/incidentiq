@@ -68,6 +68,10 @@ type Config struct {
 	// unless APIAuthDisabled is set explicitly (local development only).
 	APIKeys         map[string]string
 	APIAuthDisabled bool
+
+	// MetricsAddr serves /metrics on its own listener (internal network
+	// only, no API key). Empty disables it.
+	MetricsAddr string
 }
 
 // Load reads configuration from the environment. It returns an error if any
@@ -76,6 +80,10 @@ func Load() (*Config, error) {
 	cfg := &Config{}
 
 	cfg.Addr = getEnv("HTTP_ADDR", ":8080")
+	cfg.MetricsAddr = getEnv("METRICS_ADDR", ":9091")
+	if cfg.MetricsAddr != "" && cfg.MetricsAddr == cfg.Addr {
+		return nil, fmt.Errorf("config: METRICS_ADDR must differ from HTTP_ADDR: metrics are not served on the public listener")
+	}
 
 	rawLevel := getEnv("LOG_LEVEL", "info")
 	if err := cfg.LogLevel.UnmarshalText([]byte(rawLevel)); err != nil {
@@ -287,6 +295,7 @@ func (c *Config) LogValue() slog.Value {
 		slog.String("alert_lookback", c.AlertLookback.String()),
 		slog.String("alert_service_label", c.AlertServiceLabel),
 		slog.Bool("api_auth_disabled", c.APIAuthDisabled),
+		slog.String("metrics_addr", c.MetricsAddr),
 		slog.Any("api_clients", c.apiClients()),
 	)
 }

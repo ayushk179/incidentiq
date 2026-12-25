@@ -95,9 +95,10 @@ func runTests(m *testing.M) int {
 // --- the system under test ---------------------------------------------
 
 type testApp struct {
-	url    string
-	client *http.Client // sends testAPIKey, like a real API client
-	stop   func()       // shut down like run() does: stop intake, drain workers
+	url        string
+	metricsURL string       // the separate metrics listener
+	client     *http.Client // sends testAPIKey, like a real API client
+	stop       func()       // shut down like run() does: stop intake, drain workers
 }
 
 // testAPIKey authenticates the e2e tests: the app runs with auth on, as in
@@ -156,6 +157,8 @@ func startApp(t *testing.T, lokiURL, geminiURL string, env map[string]string) *t
 	}
 
 	srv := httptest.NewServer(a.handler)
+	metricsSrv := httptest.NewServer(a.metrics)
+	t.Cleanup(metricsSrv.Close)
 	ctx, cancel := context.WithCancel(context.Background())
 	wait := a.runBackground(ctx)
 	stopped := false
@@ -169,7 +172,7 @@ func startApp(t *testing.T, lokiURL, geminiURL string, env map[string]string) *t
 		wait()
 	}
 	t.Cleanup(stop)
-	return &testApp{url: srv.URL, stop: stop,
+	return &testApp{url: srv.URL, metricsURL: metricsSrv.URL, stop: stop,
 		client: &http.Client{Transport: bearer{key: testAPIKey, next: http.DefaultTransport}}}
 }
 
@@ -840,5 +843,85 @@ func TestAPIAuthentication(t *testing.T) {
 	}
 	if createdBy == nil || *createdBy != "e2e" {
 		t.Errorf("created_by = %v, want e2e", createdBy)
+	}
+}
+
+// scrape returns the metrics text of a.
+func scrape(t *testing.T, a *testApp) string {
+	t.Helper()
+	resp, err := http.Get(a.metricsURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(resp.Body)
+	return string(b)
+}
+
+// metricValue finds the sample whose line starts with series (name and
+// labels exactly as exposed) and returns its value, or -1.
+func metricValue(text, series string) float64 {
+	for line := range strings.SplitSeq(text, "\n") {
+		if v, ok := strings.CutPrefix(line, series+" "); ok {
+			f, err := strconv.ParseFloat(v, 64)
+			if err == nil {
+				return f
+			}
+		}
+	}
+	return -1
+}
+
+func TestMetrics(t *testing.T) {
+	reset(t)
+	lokiSrv := newFakeLoki(t, "B", nil)
+	geminiSrv, _ := newFakeGemini(t, func(_ int, w http.ResponseWriter, _ *http.Request) { writeAnswer(w, validReportB) })
+	a := startApp(t, lokiSrv.URL, geminiSrv.URL, map[string]string{"GRAFANA_WEBHOOK_SECRET": webhookSecret})
+
+	id := createIncident(t, a)
+	if v := waitSettled(t, a, id, 30*time.Second); v.Status != "COMPLETED" {
+		t.Fatalf("status %s (%s)", v.Status, v.LastError)
+	}
+	if code, _ := postAlert(t, a, notification("firing", "order-service", time.Now(), "x"), "deadbeef"); code != http.StatusUnauthorized {
+		t.Fatalf("bad signature: %d", code)
+	}
+	text := scrape(t, a)
+
+	for _, c := range []struct {
+		series string
+		min    float64 // at least
+	}{
+		{`incidentiq_investigations_total{outcome="completed"}`, 1},
+		{`incidentiq_investigation_duration_seconds_count{outcome="completed"}`, 1},
+		{`incidentiq_stage_duration_seconds_count{stage="fetch"}`, 1},
+		{`incidentiq_stage_duration_seconds_count{stage="llm"}`, 1},
+		{`incidentiq_llm_requests_total{outcome="ok",provider="gemini"}`, 1},
+		{`incidentiq_llm_tokens_total{direction="prompt",provider="gemini"}`, 1},
+		{`incidentiq_loki_requests_total{outcome="ok"}`, 1},
+		{`incidentiq_http_requests_total{code="202",method="POST",route="POST /api/v1/incidents"}`, 1},
+		{`incidentiq_http_requests_total{code="200",method="GET",route="GET /api/v1/incidents/{id}"}`, 1},
+		{`incidentiq_alerts_total{outcome="rejected"}`, 1},
+		{`incidentiq_queue_up`, 1},
+		{`incidentiq_queue_jobs{status="PENDING"}`, 0},
+		{`go_goroutines`, 1},
+	} {
+		if v := metricValue(text, c.series); v < c.min {
+			t.Errorf("%s = %v, want >= %v", c.series, v, c.min)
+		}
+	}
+	// Polling hit many IDs' URLs, but the route label is the pattern only.
+	if strings.Contains(text, id) {
+		t.Error("an incident ID appears in the metrics (unbounded label values)")
+	}
+
+	// Metrics are not on the public listener, so they need no API key and
+	// expose nothing to API clients.
+	resp, err := a.client.Get(a.url + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("/metrics on the API listener: %d, want 404", resp.StatusCode)
 	}
 }

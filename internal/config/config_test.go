@@ -177,3 +177,17 @@ func TestLoadAPIKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadMetricsAddr(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("API_AUTH_DISABLED", "true")
+	t.Setenv("HTTP_ADDR", ":8080")
+	t.Setenv("METRICS_ADDR", ":8080")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "METRICS_ADDR must differ") {
+		t.Errorf("same listener for API and metrics: err = %v", err)
+	}
+	t.Setenv("METRICS_ADDR", "")
+	if cfg, err := Load(); err != nil || cfg.MetricsAddr != "" {
+		t.Errorf("empty METRICS_ADDR should disable metrics: %v, %q", err, cfg.MetricsAddr)
+	}
+}

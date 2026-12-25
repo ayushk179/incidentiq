@@ -19,15 +19,26 @@ import (
 const MaxAlertBody = 1 << 20
 
 // AlertHandler receives Grafana Alerting webhooks.
+// AlertObserver counts deliveries by outcome (metrics).
+type AlertObserver interface{ Alert(outcome string) }
+
+type noAlertObserver struct{}
+
+func (noAlertObserver) Alert(string) {}
+
 type AlertHandler struct {
+	obs             AlertObserver
 	svc             service.IncidentService
 	verifier        alert.Verifier
 	signatureHeader string
 	timestampHeader string
 }
 
-func NewAlertHandler(svc service.IncidentService, v alert.Verifier, signatureHeader, timestampHeader string) *AlertHandler {
-	return &AlertHandler{svc: svc, verifier: v, signatureHeader: signatureHeader, timestampHeader: timestampHeader}
+func NewAlertHandler(svc service.IncidentService, v alert.Verifier, signatureHeader, timestampHeader string, obs AlertObserver) *AlertHandler {
+	if obs == nil {
+		obs = noAlertObserver{}
+	}
+	return &AlertHandler{svc: svc, verifier: v, signatureHeader: signatureHeader, timestampHeader: timestampHeader, obs: obs}
 }
 
 type alertResponse struct {
@@ -50,6 +61,7 @@ func (h *AlertHandler) Grafana(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxAlertBody))
 	if err != nil {
 		var tooBig *http.MaxBytesError
+		h.obs.Alert("invalid")
 		if errors.As(err, &tooBig) {
 			writeError(w, http.StatusRequestEntityTooLarge, "BODY_TOO_LARGE", "request body exceeds limit")
 			return
@@ -60,6 +72,7 @@ func (h *AlertHandler) Grafana(w http.ResponseWriter, r *http.Request) {
 	if err := h.verifier.Verify(body, r.Header.Get(h.timestampHeader), r.Header.Get(h.signatureHeader)); err != nil {
 		// The reason is logged, not returned: a caller probing the endpoint
 		// learns nothing about which check failed.
+		h.obs.Alert("rejected")
 		log.Warn("alert webhook rejected", "reason", err.Error(), "remote_addr", r.RemoteAddr)
 		writeError(w, http.StatusUnauthorized, "INVALID_SIGNATURE", "signature verification failed")
 		return
@@ -67,6 +80,7 @@ func (h *AlertHandler) Grafana(w http.ResponseWriter, r *http.Request) {
 
 	var n alert.Notification
 	if err := json.Unmarshal(body, &n); err != nil {
+		h.obs.Alert("invalid")
 		writeError(w, http.StatusBadRequest, "INVALID_JSON", "request body is not a valid alert notification")
 		return
 	}
@@ -88,9 +102,11 @@ func (h *AlertHandler) Grafana(w http.ResponseWriter, r *http.Request) {
 
 	res, err := h.svc.CreateFromAlert(r.Context(), in)
 	if err != nil {
+		h.obs.Alert("error") // includes a missing groupKey (400)
 		handleServiceError(w, err)
 		return
 	}
+	h.obs.Alert(string(res.Outcome))
 	log.Info("alert webhook handled", "outcome", res.Outcome, "reason", res.SkipReason,
 		"group_key", n.GroupKey, "alerts", len(n.Alerts))
 

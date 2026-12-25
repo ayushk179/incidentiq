@@ -23,6 +23,7 @@ import (
 	"github.com/ayushk179/incidentiq/internal/investigation"
 	"github.com/ayushk179/incidentiq/internal/llm/gemini"
 	"github.com/ayushk179/incidentiq/internal/loki"
+	"github.com/ayushk179/incidentiq/internal/metrics"
 	"github.com/ayushk179/incidentiq/internal/middleware"
 	"github.com/ayushk179/incidentiq/internal/repository"
 	"github.com/ayushk179/incidentiq/internal/service"
@@ -79,7 +80,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Addr: cfg.Addr, Handler: app.handler}
+	srv := &http.Server{Addr: cfg.Addr, Handler: app.handler, ReadHeaderTimeout: 10 * time.Second}
 
 	// serverErr carries a fatal HTTP server error (e.g. port already in use)
 	// back to run(), so the process exits instead of idling without a server.
@@ -90,6 +91,21 @@ func run(ctx context.Context) error {
 		}
 	}()
 	slog.Info("server started", "addr", cfg.Addr)
+
+	// Metrics on their own listener: scraped from inside the network,
+	// never exposed with the public API, so they need no API key.
+	var metricsSrv *http.Server
+	if cfg.MetricsAddr != "" {
+		mm := http.NewServeMux()
+		mm.Handle("GET /metrics", app.metrics)
+		metricsSrv = &http.Server{Addr: cfg.MetricsAddr, Handler: mm, ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				serverErr <- fmt.Errorf("metrics server: %w", err)
+			}
+		}()
+		slog.Info("metrics server started", "addr", cfg.MetricsAddr)
+	}
 
 	// Background components get their own cancellable context so they can
 	// also be stopped when the server fails, not only on a signal.
@@ -111,6 +127,9 @@ func run(ctx context.Context) error {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		runErr = errors.Join(runErr, fmt.Errorf("server shutdown: %w", err))
 	}
+	if metricsSrv != nil {
+		_ = metricsSrv.Shutdown(shutdownCtx) // nothing to drain
+	}
 
 	stopBackground()
 	waitBackground() // bounded by WORKER_SHUTDOWN_GRACE
@@ -126,6 +145,7 @@ const alertWebhookPath = "/api/v1/alerts/grafana"
 // they exercise the production wiring rather than a copy of it.
 type app struct {
 	handler http.Handler
+	metrics http.Handler // served on METRICS_ADDR
 	workers *worker.Pool
 	reaper  *worker.Reaper
 }
@@ -134,6 +154,11 @@ type app struct {
 func newApp(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) (*app, error) {
 	repo := repository.NewPostgresIncidentRepo(pool)
 	svc := service.NewIncidentService(repo, cfg)
+	m := metrics.New()
+	m.RegisterQueue(func(ctx context.Context) (metrics.QueueStats, error) {
+		qs, err := repo.QueueState(ctx)
+		return metrics.QueueStats{Pending: qs.Pending, InProgress: qs.InProgress, OldestDue: qs.OldestDue}, err
+	})
 
 	mux := http.NewServeMux()
 
@@ -167,7 +192,7 @@ func newApp(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) (*app, 
 		alerts := handler.NewAlertHandler(svc, alert.Verifier{
 			Secret:  []byte(cfg.GrafanaWebhookSecret),
 			MaxSkew: cfg.GrafanaWebhookMaxSkew,
-		}, cfg.GrafanaWebhookSignatureHeader, cfg.GrafanaWebhookTimestampHeader)
+		}, cfg.GrafanaWebhookSignatureHeader, cfg.GrafanaWebhookTimestampHeader, m)
 		mux.HandleFunc("POST "+alertWebhookPath, alerts.Grafana)
 	}
 
@@ -179,7 +204,7 @@ func newApp(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) (*app, 
 		MaxRetries: cfg.LokiMaxRetries,
 		PageSize:   cfg.LokiPageSize,
 		MaxLines:   cfg.LokiMaxLines,
-	}, nil)
+	}, &http.Client{Transport: m.LokiTransport(http.DefaultTransport)})
 	callGraph := investigation.CallGraph(cfg.ServiceDependencies)
 	provider, err := newProvider(cfg, callGraph, logger)
 	if err != nil {
@@ -197,10 +222,25 @@ func newApp(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) (*app, 
 		}, callGraph),
 		provider,
 		logger,
-	)
+	).WithObserver(m)
+
+	// The route label: ask the muxes which pattern serves the request.
+	// "/api/" is the authenticated sub-router; the real pattern is inside.
+	route := func(r *http.Request) string {
+		_, p := mux.Handler(r)
+		if p == "/api/" {
+			_, p = api.Handler(r)
+		}
+		if p == "" {
+			return "unmatched"
+		}
+		return p
+	}
 
 	return &app{
+		metrics: m.Handler(),
 		handler: middleware.Chain(mux,
+			m.HTTP(route), // outermost: sees the 500 that Recovery writes after a panic
 			middleware.Recovery,
 			middleware.RequestID,
 			middleware.AccessLog,
@@ -213,6 +253,7 @@ func newApp(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) (*app, 
 			MaxAttempts:   cfg.WorkerMaxAttempts,
 			ShutdownGrace: cfg.WorkerShutdownGrace,
 			Owner:         leaseOwner(),
+			Observer:      m,
 		}, logger),
 		reaper: worker.NewReaper(repo, cfg.ReaperInterval, cfg.WorkerMaxAttempts, logger),
 	}, nil

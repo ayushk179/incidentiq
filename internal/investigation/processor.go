@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 
+	"errors"
 	"github.com/ayushk179/incidentiq/internal/model"
+	"time"
 )
 
 // Processor runs one investigation end to end: fetch, correlate, build the
@@ -19,10 +21,40 @@ type Processor struct {
 	builder    *ContextBuilder
 	provider   Provider
 	logger     *slog.Logger
+	observer   Observer
 }
 
 func NewProcessor(f *Fetcher, c *Correlator, b *ContextBuilder, p Provider, logger *slog.Logger) *Processor {
-	return &Processor{fetcher: f, correlator: c, builder: b, provider: p, logger: logger.With("component", "investigation")}
+	return &Processor{fetcher: f, correlator: c, builder: b, provider: p,
+		logger: logger.With("component", "investigation"), observer: noObserver{}}
+}
+
+// Observer receives pipeline timings and model usage (metrics).
+type Observer interface {
+	Stage(stage string, d time.Duration) // fetch, correlate, context, llm
+	LLMCall(provider, outcome string, d time.Duration)
+	LLMTokens(provider string, prompt, completion int)
+}
+
+type noObserver struct{}
+
+func (noObserver) Stage(string, time.Duration)           {}
+func (noObserver) LLMCall(string, string, time.Duration) {}
+func (noObserver) LLMTokens(string, int, int)            {}
+
+// WithObserver sets the observer and returns p, for use at construction.
+func (p *Processor) WithObserver(o Observer) *Processor {
+	if o != nil {
+		p.observer = o
+	}
+	return p
+}
+
+// timed runs f and reports its duration as stage.
+func timed[T any](o Observer, stage string, f func() T) T {
+	start := time.Now()
+	defer func() { o.Stage(stage, time.Since(start)) }()
+	return f()
 }
 
 // maxAnalyses is the first answer plus one repair.
@@ -62,12 +94,14 @@ func incidentFetchInput(inc *model.Incident) FetchInput {
 }
 
 func (p *Processor) Process(ctx context.Context, inc *model.Incident) (*model.InvestigationReport, error) {
+	start := time.Now()
 	ev, err := p.fetcher.Fetch(ctx, incidentFetchInput(inc))
+	p.observer.Stage("fetch", time.Since(start))
 	if err != nil {
 		return nil, fmt.Errorf("fetch logs: %w", err)
 	}
-	corr := p.correlator.Correlate(ev)
-	ai := p.builder.Build(inc, corr, ev.Coverage)
+	corr := timed(p.observer, "correlate", func() Correlation { return p.correlator.Correlate(ev) })
+	ai := timed(p.observer, "context", func() AnalysisInput { return p.builder.Build(inc, corr, ev.Coverage) })
 
 	// Counts only: never log the evidence or the prompt itself.
 	p.logger.Info("context ready",
@@ -76,7 +110,9 @@ func (p *Processor) Process(ctx context.Context, inc *model.Incident) (*model.In
 		"lines_dropped", ai.Context.Dropped, "evidence_chars", ai.Context.EvidenceChars,
 		"redactions", ai.Context.Redactions)
 
+	start = time.Now()
 	doc, an, val, err := p.analyze(ctx, inc, ai)
+	p.observer.Stage("llm", time.Since(start))
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +153,9 @@ func (p *Processor) analyze(ctx context.Context, inc *model.Incident, ai Analysi
 	)
 	for {
 		val.Attempts++
+		start := time.Now()
 		an, err := p.provider.Analyze(ctx, ai)
+		p.observeCalls(an, err, time.Since(start))
 		if err != nil {
 			return model.ReportDocument{}, total, val, fmt.Errorf("analyze with %s: %w", p.provider.Name(), err)
 		}
@@ -144,6 +182,33 @@ func (p *Processor) analyze(ctx context.Context, inc *model.Incident, ai Analysi
 				ErrInvalidOutput, val.Attempts, summarizeProblems(problems))
 		}
 		ai.Repair = &Repair{Previous: an.Output, Problems: problems}
+	}
+}
+
+// observeCalls reports each model request of one Analyze call. Providers
+// that make no HTTP requests (the mock) report none, so one call is
+// recorded for them, timed here, and the dashboards work in the demo.
+func (p *Processor) observeCalls(an *Analysis, err error, d time.Duration) {
+	name := p.provider.Name()
+	var calls []ProviderCall
+	if err != nil {
+		var ce *CallsError
+		if errors.As(err, &ce) {
+			calls = ce.Calls
+		} else {
+			calls = []ProviderCall{{Outcome: "error", DurationMS: d.Milliseconds()}}
+		}
+	} else {
+		calls = an.Calls
+		if len(calls) == 0 {
+			calls = []ProviderCall{{Outcome: "ok", DurationMS: d.Milliseconds()}}
+		}
+		if an.PromptTokens != nil && an.CompletionTokens != nil {
+			p.observer.LLMTokens(name, *an.PromptTokens, *an.CompletionTokens)
+		}
+	}
+	for _, c := range calls {
+		p.observer.LLMCall(name, c.Outcome, time.Duration(c.DurationMS)*time.Millisecond)
 	}
 }
 
