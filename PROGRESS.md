@@ -37,7 +37,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] Worker pool with SKIP LOCKED claiming
 - [x] Lease (job timeout + margin), reaper, fenced completion, retry with backoff — heartbeat deferred, see docs/job-queue.md
 - [x] Loki client: query_range, pagination (bisection), timeouts, backoff — live-tested against Loki 3.0
-- [ ] Request-ID discovery when none supplied
+- [x] Request-ID discovery when none supplied (ranking as a pure function; error-line fetch wired in the fan-out step)
 - [ ] Concurrent per-service fetch + partial failure handling
 - [ ] Correlation: normalize, sort, dedupe, first-error detection
 - [ ] Heuristic mock LLM provider, end-to-end pipeline working
@@ -74,6 +74,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-23 | Completion fenced by lease token only, not expiry | Expired-but-unclaimed work is still valid; only a new claim makes it stale | also check lease_expires_at |
 | 2026-12-23 | Loki pagination by window bisection, not a timestamp cursor | Live test showed a full Loki page is not the earliest N lines (split slices filled stream by stream); only a non-full page is guaranteed complete | cursor at last timestamp + boundary dedup (original design, loses lines) |
 | 2026-12-23 | Loki client returns partial entries together with an error | Partial logs are still evidence; the fan-out step records the gap | all-or-nothing |
+| 2026-12-25 | Discovery ranks by services-with-errors, then error count, then earliest; pure function | Cascading failures cross services, single-service noise sinks; pure function is table-testable, fetch reuses fan-out. Weakness (ties among single-error candidates) documented with ideas in design.md | rank by error count only; one query across all services |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |
