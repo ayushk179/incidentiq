@@ -29,11 +29,13 @@ reset_all() {
 }
 
 place_order() {
+  # Request IDs must be unique per run, as in real traffic: a fixed ID would
+  # merge separate runs of a scenario into one request timeline.
   local id="$1" amount="$2" item="$3"
   info "Placing order: id=$id amount=$amount item=$item"
   curl -s -X POST "$ORDER_URL/order" \
     -H "Content-Type: application/json" \
-    -H "X-Request-ID: req-scenario-$id" \
+    -H "X-Request-ID: req-scenario-$id-$(date +%H%M%S)" \
     -d "{\"orderId\":\"$id\",\"amount\":$amount,\"item\":\"$item\"}" \
     | cat   # print raw response; jq not required
   echo

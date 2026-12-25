@@ -46,4 +46,18 @@ func TestLiveFetch(t *testing.T) {
 	}
 	cov, _ := json.MarshalIndent(ev.Coverage.TraceFetches[:min(2, len(ev.Coverage.TraceFetches))], "", "  ")
 	t.Logf("coverage sample:\n%s", cov)
+
+	c := NewCorrelator(CallGraph{"order-service": {"payment-service", "inventory-service"}}, DefaultSkewTolerance).Correlate(ev)
+	t.Logf("correlation stats: %+v", c.Stats)
+	for _, rt := range c.Requests {
+		t.Logf("request %s:", rt.RequestID)
+		for _, e := range rt.Events {
+			t.Logf("  %s %-18s %-5s %s", e.Time.Format("15:04:05.000000"), e.Service, e.Level, e.Msg)
+		}
+		var chain []string
+		for _, fe := range rt.ErrorChain {
+			chain = append(chain, fe.Service)
+		}
+		t.Logf("  error chain: %v", chain)
+	}
 }

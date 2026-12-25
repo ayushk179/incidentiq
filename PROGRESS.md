@@ -39,7 +39,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] Loki client: query_range, pagination (bisection), timeouts, backoff — live-tested against Loki 3.0
 - [x] Request-ID discovery when none supplied (ranking as a pure function; error-line fetch wired in the fan-out step)
 - [x] Concurrent per-service fetch + partial failure handling (two phases: error lines, then request traces) — live-tested
-- [ ] Correlation: normalize, sort, dedupe, first-error detection
+- [x] Correlation: normalize, sort, dedupe, first-error chain (call-graph near-tie rule) — live-tested
 - [ ] Heuristic mock LLM provider, end-to-end pipeline working
 
 ## Phase 4 — AI integration
@@ -78,6 +78,9 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-25 | Fan-out with a generic semaphore helper, not errgroup; never cancels siblings | Partial failure is the goal; errgroup cancels on first error and is not an approved dependency | errgroup.SetLimit, worker pool with job channel |
 | 2026-12-25 | One query per (service, request ID); attempt fails only if every error-line query fails | Per-request line budgets; a report on zero data is worthless, so retry instead | one regex query per service; fail on any error |
 | 2026-12-25 | Fetch concurrency is per investigation; process-wide Loki limit deferred | 429s are already retried with backoff; add a shared semaphore if Loki struggles | global semaphore in the Loki client |
+| 2026-12-25 | Correlation is neutral and pure; "blame the service named in the error" rule lives in the mock provider | Keeps facts separate from interpretation; scenario A shows time order alone blames the symptom | put blame heuristics in correlation |
+| 2026-12-25 | Near-tie rule: callee first when first errors are within 100ms (assumed clock jitter, not measured) | A caller logs its failure just after the callee fails | pure time order |
+| 2026-12-25 | Demo scenario request IDs made unique per run | Fixed IDs merged separate runs into one request timeline (seen live) | split timelines by time gaps in correlation |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |
