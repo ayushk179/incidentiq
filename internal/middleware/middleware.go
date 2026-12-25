@@ -11,7 +11,18 @@ import (
 
 type contextKey string
 
-const requestIDKey contextKey = "request_id"
+const (
+	requestIDKey   contextKey = "request_id"
+	requestInfoKey contextKey = "request_info"
+)
+
+// requestInfo is filled in by inner middleware for AccessLog to log. A
+// value added with context.WithValue inside the chain is invisible to
+// outer middleware (each WithValue makes a new, child context), so
+// AccessLog puts a pointer in the context and reads it back afterwards.
+type requestInfo struct {
+	clientID string
+}
 
 // RequestIDFromContext returns the request ID stored by the RequestID middleware.
 func RequestIDFromContext(ctx context.Context) string {
@@ -70,14 +81,19 @@ func AccessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rw := &responseWriter{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(rw, r)
-		slog.Info("request",
+		info := &requestInfo{}
+		next.ServeHTTP(rw, r.WithContext(context.WithValue(r.Context(), requestInfoKey, info)))
+		attrs := []any{
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", rw.status,
 			"duration_ms", time.Since(start).Milliseconds(),
 			"request_id", RequestIDFromContext(r.Context()),
-		)
+		}
+		if info.clientID != "" {
+			attrs = append(attrs, "client_id", info.clientID)
+		}
+		slog.Info("request", attrs...)
 	})
 }
 

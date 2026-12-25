@@ -102,6 +102,9 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       # Enables POST /api/v1/alerts/grafana; must match Grafana's.
       GRAFANA_WEBHOOK_SECRET: ${GRAFANA_WEBHOOK_SECRET:-}
+      # API keys (hashes only; `make dev-key`). Without them the API refuses to start.
+      API_KEYS: ${API_KEYS:-}
+      API_AUTH_DISABLED: ${API_AUTH_DISABLED:-false}
     depends_on:
       postgres:
         condition: service_healthy

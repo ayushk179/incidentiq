@@ -1,7 +1,13 @@
-.PHONY: up deps down run test test-race vet lint tidy logs scenario-a scenario-b scenario-c scenario-d scenario-e
+.PHONY: dev-key up deps down run test test-race vet lint tidy logs scenario-a scenario-b scenario-c scenario-d scenario-e
 
 -include .env
 export
+
+# A local API key in .env, once: the API refuses to start without one.
+# The key is written, never printed; use it as $$IQ_API_KEY.
+dev-key:
+	@if grep -q '^API_KEYS=.' .env 2>/dev/null; then echo "API_KEYS already set in .env"; \
+	else sed -i '/^API_KEYS=$$/d' .env 2>/dev/null; go run ./cmd/apikey -client local -env >> .env && echo "API key added to .env (IQ_API_KEY, API_KEYS)"; fi
 
 # Everything, including the API in a container (the full demo).
 up:

@@ -68,7 +68,8 @@ shown or claims certainty it has no evidence for.
 | Container image, Compose stack, CI | Built |
 | End-to-end failure tests | Built |
 | Grafana alert webhook (signed, idempotent) | Built and tested, verified live with Grafana 13.4 |
-| API authentication, metrics, shared rate limiting | Planned |
+| API authentication (API keys, hashed, fail-closed) | Built and tested |
+| Metrics, shared rate limiting | Planned |
 | Load testing | Planned, after the functional requirements are settled |
 
 ---
@@ -80,9 +81,11 @@ Requirements: Docker with Compose. Go 1.27+ for development.
 ```bash
 git clone https://github.com/ayushk179/incidentiq.git
 cd incidentiq
-cp .env.example .env          # defaults use the mock provider: no API key needed
+cp .env.example .env          # defaults use the mock provider: no LLM key needed
+make dev-key                  # an API key for you, written into .env (not printed)
 make up                       # Postgres, Loki, Alloy, Grafana, demo services and the API
 curl -s localhost:8080/ready  # 200 when the API can reach its database
+export IQ_API_KEY=$(grep '^IQ_API_KEY=' .env | cut -d= -f2)   # for the calls below
 ```
 
 The Compose stack includes a few **demo services** with switchable failure modes, so you can
@@ -92,7 +95,8 @@ watch an investigation end to end. They are only a sandbox; IncidentIQ is not ti
 make scenario-b   # make the demo services fail and send traffic (see scripts/scenarios.sh)
 
 # Investigate the last few minutes (GNU date shown; adjust on macOS)
-curl -s -X POST localhost:8080/api/v1/incidents -H 'Content-Type: application/json' -d "{
+curl -s -X POST localhost:8080/api/v1/incidents -H "Authorization: Bearer $IQ_API_KEY" \
+  -H 'Content-Type: application/json' -d "{
   \"title\": \"Orders failing\",
   \"description\": \"Orders are being rejected with a server error.\",
   \"services\": [\"order-service\", \"payment-service\", \"inventory-service\"],
@@ -101,7 +105,7 @@ curl -s -X POST localhost:8080/api/v1/incidents -H 'Content-Type: application/js
 }"
 # → {"incidentId":"…","status":"PENDING"}
 
-curl -s localhost:8080/api/v1/incidents/<id>/report | jq .
+curl -s -H "Authorization: Bearer $IQ_API_KEY" localhost:8080/api/v1/incidents/<id>/report | jq .
 ```
 
 Grafana (logs explorer) runs at <http://localhost:3000>.
@@ -113,7 +117,7 @@ and an investigation starts by itself, about 30–60 s after a scenario:
 ```bash
 make scenario-b
 sleep 90
-curl -s "localhost:8080/api/v1/incidents?source=grafana_alert" | jq '.items[0]'
+curl -s -H "Authorization: Bearer $IQ_API_KEY" "localhost:8080/api/v1/incidents?source=grafana_alert" | jq '.items[0]'
 ```
 
 To use a real model, set `LLM_PROVIDER=gemini` and `GEMINI_API_KEY` in `.env` (create a key in
@@ -182,6 +186,9 @@ Invalid values stop the process at startup with a clear message. Secrets are nev
 | `LLM_MAX_OUTPUT_TOKENS` | `8192` | Output cap, including reasoning |
 | `LLM_MAX_EVIDENCE_CHARS` | `48000` | Evidence budget per investigation |
 | `LLM_MAX_LINE_CHARS` | `1000` | Longer lines are cut |
+| **Authentication** | | |
+| `API_KEYS` | — | Required. `client:sha256hex` pairs, comma-separated; `make dev-key` or `go run ./cmd/apikey -client <name>` |
+| `API_AUTH_DISABLED` | `false` | `true` turns authentication off (local experiments only; logged as a warning) |
 | **Alert webhook** | | |
 | `GRAFANA_WEBHOOK_SECRET` | — | Enables `POST /api/v1/alerts/grafana`; shared with Grafana's contact point (≥ 16 chars); never logged |
 | `GRAFANA_WEBHOOK_MAX_SKEW` | `5m` | Maximum age of a signed request (replay protection) |

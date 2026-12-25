@@ -634,8 +634,13 @@ the first limit. When it is:
   exist, and nothing it writes is executed. IncidentIQ takes no actions on production systems.
 - **Input limits:** 64 KiB request bodies, length caps, service allow-list, maximum window.
 - **Container:** distroless, non-root, static binary, no shell.
-- **Not yet built:** API authentication and authorisation. Today the API must sit behind a
-  trusted network boundary or an authenticating proxy.
+- **API authentication:** API keys as `Authorization: Bearer`, each bound to a client ID
+  that is logged and stored on the incidents it creates. Only SHA-256 hashes are configured
+  (a fast hash suffices for 256-bit random keys; slow hashes are for guessable passwords).
+  Fail-closed: no keys, no start. Every `/api/` route sits on one sub-router behind the
+  check, so a new route is protected by default; the webhook is the one exception, with its
+  own HMAC. Not yet: authorisation (scopes per client), per-client rate limits, keys in a
+  database with expiry and self-service rotation.
 
 ---
 
@@ -667,7 +672,7 @@ tweak. Results so far are in `PROGRESS.md` under Benchmarks.
   is treated as noise (§5.1).
 - **Per-process LLM rate limit**; replicas need a shared limiter (§9.2).
 - **Per-investigation log-store concurrency**; no global cap yet (§9.2).
-- **No API authentication** yet (§10).
+- **Authentication without authorisation:** every API client can use every endpoint (§10).
 - **One alert source** (Grafana). Others (Alertmanager, PagerDuty) need only a payload adapter
   and their own authentication; the mapping to an investigation is shared (§4.1).
 - **Small evaluation set**; reported accuracy is indicative, not statistically strong.

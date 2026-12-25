@@ -127,6 +127,10 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-26 | Discovery ranking: steady-noise demotion, burst detection over 20 slices, error signatures; ordered keys, not a weighted score | Stale or background noise outranked the incident when every request failed in one service; ordered keys need no tuned weights and explain themselves | weighted score; message frequency over the whole window (counts noise too) |
 | 2026-12-26 | Alert start bounds the burst search (slices up to it, +1), not a ranking key | startsAt lags the onset by the rule's interval/for/threshold; post-alert errors are consequences; API incidents have none | rank by distance to startsAt |
 | 2026-12-26 | Eval case J (steady two-service noise + payment burst) | Fails with the old ranking, passes with the new; guards the change in every `go test` | unit tests only |
+| 2026-12-26 | API auth: API keys as `Authorization: Bearer`, bound to a client ID (logged, stored as created_by) | An ID alone (X-Client-ID) is not a secret; Basic is built for humans and browsers; bearer keys are the norm for machine clients | X-Client-ID only; Basic; OAuth2/JWT (no identity provider yet) |
+| 2026-12-26 | Keys configured as SHA-256 hashes; several per client; fail closed without keys unless API_AUTH_DISABLED=true | Leaked config does not leak keys; rotation without downtime; a forgotten setting must not open the API | raw keys in env; bcrypt (needless for random keys); open by default |
+| 2026-12-26 | All /api/ routes on one sub-router behind the auth middleware; webhook registered more specifically on the outer mux | New routes protected by default; unknown /api/ paths give 401, not 404 | wrap each route |
+| 2026-12-26 | Shared LLM rate limiter deferred until the API runs on more than 2 pods | Per-process LLM_RPM is enough at 1-2 replicas; design kept: one Postgres row with GCRA (next_slot = greatest(next_slot, now()) + 60s/RPM, database clock), daily counter row for RPD, fail fast when the slot is past the job deadline | build now |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |

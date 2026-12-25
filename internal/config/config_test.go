@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -72,6 +73,7 @@ func TestLoadProvider(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("DATABASE_URL", "postgres://x")
+			t.Setenv("API_AUTH_DISABLED", "true")
 			t.Setenv("GEMINI_API_KEY", "") // isolate from a developer's shell
 			for k, v := range tt.env {
 				t.Setenv(k, v)
@@ -95,14 +97,18 @@ func TestLogValueHidesKey(t *testing.T) {
 	t.Setenv("LLM_PROVIDER", "gemini")
 	t.Setenv("GEMINI_API_KEY", "AIza-secret-key")
 	t.Setenv("GRAFANA_WEBHOOK_SECRET", "webhook-secret-0123456789")
+	t.Setenv("API_KEYS", "ops-bot:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, ci:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var buf strings.Builder
 	slog.New(slog.NewJSONHandler(&buf, nil)).Info("starting", "config", cfg)
+	if !strings.Contains(buf.String(), `"api_clients":["ci","ops-bot"]`) {
+		t.Errorf("client IDs not logged: %s", buf.String())
+	}
 	if strings.Contains(buf.String(), "AIza-secret-key") || strings.Contains(buf.String(), "dbpass") ||
-		strings.Contains(buf.String(), "webhook-secret") {
+		strings.Contains(buf.String(), "webhook-secret") || strings.Contains(buf.String(), "aaaaaaaaaaaaaaaa") {
 		t.Errorf("secret in log: %s", buf.String())
 	}
 	if !strings.Contains(buf.String(), `"gemini_api_key_set":true`) {
@@ -112,6 +118,7 @@ func TestLogValueHidesKey(t *testing.T) {
 
 func TestLoadDefaults(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("API_AUTH_DISABLED", "true")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
@@ -121,5 +128,52 @@ func TestLoadDefaults(t *testing.T) {
 		cfg.LLMMaxEvidenceChars != 48000 || cfg.LLMMaxLineChars != 1000 ||
 		cfg.LLMModel != "gemini-3.6-flash" || cfg.LLMRPM != 5 || cfg.LLMTimeout != 2*time.Minute || cfg.WorkerJobTimeout != 5*time.Minute {
 		t.Errorf("unexpected defaults: %+v", cfg)
+	}
+}
+
+func TestLoadAPIKeys(t *testing.T) {
+	h1, h2 := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	tests := []struct {
+		name     string
+		keys     string
+		disabled string
+		want     map[string]string
+		wantErr  string
+	}{
+		{"none configured: refuses to start", "", "", nil, "API_KEYS is required"},
+		{"none, explicitly disabled", "", "true", map[string]string{}, ""},
+		{"two clients, spaces tolerated", "ops-bot:" + h1 + " , ci:" + h2, "", map[string]string{h1: "ops-bot", h2: "ci"}, ""},
+		{"one client, two keys (rotation)", "ops:" + h1 + ",ops:" + h2, "", map[string]string{h1: "ops", h2: "ops"}, ""},
+		{"same key twice", "a:" + h1 + ",b:" + h1, "", nil, "same key is configured"},
+		{"raw key instead of hash", "ops:iq_c2VjcmV0LWtleS12YWx1ZQ", "", nil, "want client:sha256hex"},
+		{"uppercase hash", "ops:" + strings.ToUpper(h1), "", nil, "want client:sha256hex"},
+		{"no client", ":" + h1, "", nil, "want client:sha256hex"},
+		{"bad disabled flag", "", "maybe", nil, "API_AUTH_DISABLED"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", "postgres://x")
+			t.Setenv("API_KEYS", tt.keys)
+			t.Setenv("API_AUTH_DISABLED", tt.disabled)
+			if tt.disabled == "" {
+				t.Setenv("API_AUTH_DISABLED", "false")
+			}
+			cfg, err := Load()
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want %q", err, tt.wantErr)
+				}
+				if strings.Contains(err.Error(), "c2VjcmV0") {
+					t.Errorf("error echoes the configured value: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(cfg.APIKeys, tt.want) {
+				t.Errorf("keys = %v, want %v", cfg.APIKeys, tt.want)
+			}
+		})
 	}
 }

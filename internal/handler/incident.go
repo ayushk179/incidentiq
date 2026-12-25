@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ayushk179/incidentiq/internal/middleware"
 	"github.com/ayushk179/incidentiq/internal/model"
 	"github.com/ayushk179/incidentiq/internal/repository"
 	"github.com/ayushk179/incidentiq/internal/service"
@@ -58,6 +59,7 @@ func (h *IncidentHandler) Create(w http.ResponseWriter, r *http.Request) {
 		RequestID:   req.RequestID,
 		WindowStart: req.StartTime,
 		WindowEnd:   req.EndTime,
+		CreatedBy:   middleware.ClientIDFromContext(r.Context()),
 	})
 	if err != nil {
 		handleServiceError(w, err)

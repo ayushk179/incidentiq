@@ -27,6 +27,7 @@ type CreateIncidentInput struct {
 	RequestID   *string
 	WindowStart time.Time
 	WindowEnd   time.Time
+	CreatedBy   string // authenticated API client; "" when auth is disabled
 }
 
 type IncidentService interface {
@@ -68,6 +69,9 @@ func (s *Service) Create(ctx context.Context, in CreateIncidentInput) (*model.In
 		NextRunAt:   now,
 		CreatedAt:   now,
 		UpdatedAt:   now,
+	}
+	if in.CreatedBy != "" {
+		inc.CreatedBy = &in.CreatedBy
 	}
 
 	if err := s.repo.Create(ctx, inc); err != nil {

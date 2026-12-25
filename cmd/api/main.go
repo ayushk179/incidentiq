@@ -141,12 +141,24 @@ func newApp(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) (*app, 
 	mux.HandleFunc("GET /health", health.Health)
 	mux.HandleFunc("GET /ready", health.Ready)
 
+	// Everything under /api/ is authenticated by default: routes live on
+	// their own mux, mounted behind RequireAPIKey, so a new route cannot
+	// be left open by forgetting to wrap it. The alert webhook (below) is
+	// the one exception, registered on the outer mux with a more specific
+	// pattern; it authenticates with its own HMAC signature.
+	api := http.NewServeMux()
 	incidents := handler.NewIncidentHandler(svc)
-	mux.HandleFunc("POST /api/v1/incidents", incidents.Create)
-	mux.HandleFunc("GET /api/v1/incidents/{id}", incidents.Get)
-	mux.HandleFunc("GET /api/v1/incidents", incidents.List)
-	mux.HandleFunc("POST /api/v1/incidents/{id}/retry", incidents.Retry)
-	mux.HandleFunc("GET /api/v1/incidents/{id}/report", incidents.Report)
+	api.HandleFunc("POST /api/v1/incidents", incidents.Create)
+	api.HandleFunc("GET /api/v1/incidents/{id}", incidents.Get)
+	api.HandleFunc("GET /api/v1/incidents", incidents.List)
+	api.HandleFunc("POST /api/v1/incidents/{id}/retry", incidents.Retry)
+	api.HandleFunc("GET /api/v1/incidents/{id}/report", incidents.Report)
+	if cfg.APIAuthDisabled {
+		logger.Warn("API authentication is disabled (API_AUTH_DISABLED=true): anyone who can reach the API can use it")
+		mux.Handle("/api/", api)
+	} else {
+		mux.Handle("/api/", middleware.RequireAPIKey(cfg.APIKeys)(api))
+	}
 
 	// The alert webhook exists only with a secret: without one there is no
 	// way to tell Grafana from anyone else, and unsigned alerts would let

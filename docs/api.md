@@ -15,7 +15,30 @@ the API, see [`architecture.md`](architecture.md).
 | Unknown fields | Ignored in request bodies, so clients can send fields from a newer version. |
 | Tracing | Send `X-Request-ID` to correlate your call with IncidentIQ's logs; if absent, one is generated. It is returned in the response header either way. |
 | Asynchrony | Creating or retrying an investigation returns `202 Accepted` immediately. The work runs in the background; poll for the result (see [Polling](#polling-for-a-result)). |
-| Authentication | **None yet.** Deploy behind a trusted network boundary or an authenticating proxy. |
+| Authentication | `Authorization: Bearer <API key>` on every `/api/` route; see [Authentication](#authentication). |
+
+### Authentication
+
+Every route under `/api/` requires an API key, sent as `Authorization: Bearer <key>` (scheme
+case-insensitive). The exceptions:
+
+- `GET /health` and `GET /ready`: probes, outside `/api/`;
+- `POST /api/v1/alerts/grafana`: authenticated by its own HMAC signature instead.
+
+A missing or wrong key returns `401 UNAUTHORIZED` with `WWW-Authenticate: Bearer`, the same
+answer for both cases. Unknown paths under `/api/` also return `401` without a key, so
+probing reveals nothing about which routes exist.
+
+Each key belongs to a **client ID**: it appears in the access log (`client_id`) and on
+incidents the client creates (`createdBy`). Keys are issued with `go run ./cmd/apikey -client
+<name>`, which prints the key once and the line for the server's `API_KEYS`. The server stores
+only SHA-256 hashes, so a leaked configuration does not leak usable keys. A client may have
+several keys at once, which allows rotation without downtime: add the new key, move the
+client over, remove the old one.
+
+The service refuses to start without keys unless `API_AUTH_DISABLED=true` is set explicitly
+(local experiments only). Keys authenticate; they do not authorise: every client may use every
+endpoint. Per-client scopes and rate limits are future work.
 
 ### Error format
 
@@ -96,6 +119,7 @@ towards older errors.
 
 ```bash
 curl -s -X POST localhost:8080/api/v1/incidents \
+  -H "Authorization: Bearer $IQ_API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{
     "title": "Checkout requests time out",
@@ -159,7 +183,7 @@ webhook is idempotent per alert episode; see [Receive Grafana alerts](#receive-g
 ```
 
 `source` is `api` or `grafana_alert`; alert incidents also carry `alertGroupKey` and
-`alertStartedAt` (the alert episode). `requestId` appears if one was given. `lastError` appears after a failed attempt and is cleared
+`alertStartedAt` (the alert episode). `createdBy` is the API client that created it. `requestId` appears if one was given. `lastError` appears after a failed attempt and is cleared
 on success or manual retry. Internal lease fields are never exposed.
 
 Errors: `400 INVALID_ID`, `404 NOT_FOUND`.
@@ -362,13 +386,14 @@ up-to-date schema.
 ## Polling for a result
 
 ```bash
-id=$(curl -s -X POST localhost:8080/api/v1/incidents -H 'Content-Type: application/json' -d @incident.json | jq -r .incidentId)
+auth="Authorization: Bearer $IQ_API_KEY"
+id=$(curl -s -X POST localhost:8080/api/v1/incidents -H "$auth" -H 'Content-Type: application/json' -d @incident.json | jq -r .incidentId)
 while :; do
-  status=$(curl -s localhost:8080/api/v1/incidents/$id | jq -r .status)
+  status=$(curl -s -H "$auth" localhost:8080/api/v1/incidents/$id | jq -r .status)
   case $status in COMPLETED|FAILED) break;; esac
   sleep 5
 done
-curl -s localhost:8080/api/v1/incidents/$id/report | jq .
+curl -s -H "$auth" localhost:8080/api/v1/incidents/$id/report | jq .
 ```
 
 Investigations usually take as long as one or two model calls, from seconds to a few minutes.

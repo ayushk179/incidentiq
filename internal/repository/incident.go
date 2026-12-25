@@ -56,7 +56,8 @@ func NewPostgresIncidentRepo(pool *pgxpool.Pool) *PostgresIncidentRepo {
 const incidentCols = `id, title, description, services, request_id,
 	window_start, window_end, status, attempt_count, retry_count,
 	next_run_at, lease_token, lease_owner, lease_expires_at, last_error,
-	created_at, updated_at, source, alert_group_key, alert_started_at`
+	created_at, updated_at, source, alert_group_key, alert_started_at,
+	created_by`
 
 const insertIncident = `
 		INSERT INTO incidents (
@@ -64,13 +65,13 @@ const insertIncident = `
 			window_start, window_end, status, attempt_count, retry_count,
 			next_run_at, lease_token, lease_owner, lease_expires_at, last_error,
 			created_at, updated_at, source, alert_group_key, alert_started_at,
-			alert_payload
+			alert_payload, created_by
 		) VALUES (
 			$1, $2, $3, $4, $5,
 			$6, $7, $8, $9, $10,
 			$11, $12, $13, $14, $15,
 			$16, $17, $18, $19, $20,
-			$21
+			$21, $22
 		)`
 
 func (r *PostgresIncidentRepo) Create(ctx context.Context, inc *model.Incident) error {
@@ -146,6 +147,7 @@ func insertArgs(inc *model.Incident) []any {
 		inc.AlertGroupKey,
 		inc.AlertStartedAt,
 		payload,
+		inc.CreatedBy,
 	}
 }
 
@@ -503,6 +505,7 @@ func scanIncident(s scannable) (*model.Incident, error) {
 		&inc.WindowStart, &inc.WindowEnd, &status, &inc.AttemptCount, &inc.RetryCount,
 		&inc.NextRunAt, &pgLeaseToken, &inc.LeaseOwner, &inc.LeaseExpiresAt, &inc.LastError,
 		&inc.CreatedAt, &inc.UpdatedAt, &source, &inc.AlertGroupKey, &inc.AlertStartedAt,
+		&inc.CreatedBy,
 	)
 	if err != nil {
 		return nil, err

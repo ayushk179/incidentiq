@@ -38,6 +38,7 @@ import (
 	"github.com/ayushk179/incidentiq/internal/db"
 	"github.com/ayushk179/incidentiq/internal/eval"
 	"github.com/ayushk179/incidentiq/internal/loki"
+	"github.com/ayushk179/incidentiq/internal/middleware"
 )
 
 var (
@@ -94,8 +95,25 @@ func runTests(m *testing.M) int {
 // --- the system under test ---------------------------------------------
 
 type testApp struct {
-	url  string
-	stop func() // shut down like run() does: stop intake, drain workers
+	url    string
+	client *http.Client // sends testAPIKey, like a real API client
+	stop   func()       // shut down like run() does: stop intake, drain workers
+}
+
+// testAPIKey authenticates the e2e tests: the app runs with auth on, as in
+// production.
+const testAPIKey = "iq_e2e-test-key"
+
+// bearer adds an API key to every request.
+type bearer struct {
+	key  string
+	next http.RoundTripper
+}
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context()) // a RoundTripper must not modify the caller's request
+	r.Header.Set("Authorization", "Bearer "+b.key)
+	return b.next.RoundTrip(r)
 }
 
 // startApp builds the app exactly as main does, from environment variables
@@ -119,6 +137,7 @@ func startApp(t *testing.T, lokiURL, geminiURL string, env map[string]string) *t
 		"WORKER_JOB_TIMEOUT":    "10s",
 		"WORKER_SHUTDOWN_GRACE": "100ms",
 		"REAPER_INTERVAL":       "100ms",
+		"API_KEYS":              "e2e:" + middleware.HashAPIKey(testAPIKey),
 	}
 	for k, v := range env {
 		vars[k] = v
@@ -150,7 +169,8 @@ func startApp(t *testing.T, lokiURL, geminiURL string, env map[string]string) *t
 		wait()
 	}
 	t.Cleanup(stop)
-	return &testApp{url: srv.URL, stop: stop}
+	return &testApp{url: srv.URL, stop: stop,
+		client: &http.Client{Transport: bearer{key: testAPIKey, next: http.DefaultTransport}}}
 }
 
 // --- fake Loki: the eval case's lines, behind Loki's HTTP API -----------
@@ -283,7 +303,7 @@ func createIncident(t *testing.T, a *testApp) string {
 	t.Helper()
 	body := fmt.Sprintf(`{"title":"e2e","description":"failure test","services":["order-service","payment-service","inventory-service"],"startTime":%q,"endTime":%q}`,
 		eval.Base.Add(-time.Minute).Format(time.RFC3339), eval.Base.Add(5*time.Minute).Format(time.RFC3339))
-	resp, err := http.Post(a.url+"/api/v1/incidents", "application/json", strings.NewReader(body))
+	resp, err := a.client.Post(a.url+"/api/v1/incidents", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +323,7 @@ func createIncident(t *testing.T, a *testApp) string {
 
 func getIncident(t *testing.T, a *testApp, id string) incidentView {
 	t.Helper()
-	resp, err := http.Get(a.url + "/api/v1/incidents/" + id)
+	resp, err := a.client.Get(a.url + "/api/v1/incidents/" + id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +406,7 @@ func TestFailures(t *testing.T) {
 			wantAttempt: 1,
 			wantCalls:   1,
 			check: func(t *testing.T, a *testApp, id string) {
-				resp, err := http.Get(a.url + "/api/v1/incidents/" + id + "/report")
+				resp, err := a.client.Get(a.url + "/api/v1/incidents/" + id + "/report")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -427,7 +447,7 @@ func TestFailures(t *testing.T) {
 			wantCalls:   3,
 			check: func(t *testing.T, a *testApp, id string) {
 				// The report says why the analysis needed 3 requests.
-				resp, err := http.Get(a.url + "/api/v1/incidents/" + id + "/report")
+				resp, err := a.client.Get(a.url + "/api/v1/incidents/" + id + "/report")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -671,8 +691,10 @@ func TestAlertWebhookDisabledWithoutSecret(t *testing.T) {
 	a := startApp(t, lokiSrv.URL, geminiSrv.URL, nil)
 
 	code, _ := postAlert(t, a, notification("firing", "order-service", time.Now(), "x"), "")
-	if code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
-		t.Errorf("webhook without a configured secret: HTTP %d, want 404", code)
+	// Without the webhook route, the path falls under /api/, which needs
+	// an API key: an unsigned (or signed) alert gets 401, never accepted.
+	if code != http.StatusUnauthorized {
+		t.Errorf("webhook without a configured secret: HTTP %d, want 401", code)
 	}
 	if n := incidentCount(t); n != 0 {
 		t.Errorf("%d incidents created", n)
@@ -747,7 +769,7 @@ func TestAlertWebhook(t *testing.T) {
 	}
 
 	createIncident(t, a) // an API incident the filter must leave out
-	resp, err := http.Get(a.url + "/api/v1/incidents?source=grafana_alert")
+	resp, err := a.client.Get(a.url + "/api/v1/incidents?source=grafana_alert")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -760,5 +782,63 @@ func TestAlertWebhook(t *testing.T) {
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil || len(list.Items) != 2 || list.Items[0].Source != "grafana_alert" || list.Items[0].AlertGroupKey == "" {
 		t.Errorf("list ?source=grafana_alert = %+v (err %v)", list, err)
+	}
+}
+
+func TestAPIAuthentication(t *testing.T) {
+	reset(t)
+	lokiSrv := newFakeLoki(t, "B", nil)
+	geminiSrv, _ := newFakeGemini(t, func(_ int, w http.ResponseWriter, _ *http.Request) { writeAnswer(w, validReportB) })
+	a := startApp(t, lokiSrv.URL, geminiSrv.URL, nil)
+
+	call := func(method, path, auth string) int {
+		t.Helper()
+		var body io.Reader
+		if method == http.MethodPost {
+			body = strings.NewReader(`{}`)
+		}
+		req, _ := http.NewRequest(method, a.url+path, body)
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusUnauthorized && resp.Header.Get("WWW-Authenticate") == "" {
+			t.Errorf("%s %s: 401 without WWW-Authenticate", method, path)
+		}
+		return resp.StatusCode
+	}
+	tests := []struct {
+		name, method, path, auth string
+		want                     int
+	}{
+		{"health is open", "GET", "/health", "", 200},
+		{"ready is open", "GET", "/ready", "", 200},
+		{"list without a key", "GET", "/api/v1/incidents", "", 401},
+		{"create without a key", "POST", "/api/v1/incidents", "", 401},
+		{"wrong key", "GET", "/api/v1/incidents", "Bearer iq_wrong", 401},
+		{"right key, wrong scheme", "GET", "/api/v1/incidents", "Basic " + testAPIKey, 401},
+		{"right key", "GET", "/api/v1/incidents", "Bearer " + testAPIKey, 200},
+		{"scheme is case-insensitive", "GET", "/api/v1/incidents", "bearer " + testAPIKey, 200},
+		{"unknown API path still needs a key", "GET", "/api/v2/anything", "", 401},
+		{"unknown API path with a key", "GET", "/api/v2/anything", "Bearer " + testAPIKey, 404},
+	}
+	for _, tt := range tests {
+		if got := call(tt.method, tt.path, tt.auth); got != tt.want {
+			t.Errorf("%s: %s %s = %d, want %d", tt.name, tt.method, tt.path, got, tt.want)
+		}
+	}
+
+	// The creating client is recorded on the incident.
+	id := createIncident(t, a)
+	var createdBy *string
+	if err := testDB.QueryRow(context.Background(), "SELECT created_by FROM incidents WHERE id = $1", id).Scan(&createdBy); err != nil {
+		t.Fatal(err)
+	}
+	if createdBy == nil || *createdBy != "e2e" {
+		t.Errorf("created_by = %v, want e2e", createdBy)
 	}
 }

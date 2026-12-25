@@ -63,6 +63,7 @@ type Incident struct {
 	AlertGroupKey  *string         `json:"alertGroupKey,omitempty"`
 	AlertStartedAt *time.Time      `json:"alertStartedAt,omitempty"`
 	AlertPayload   json.RawMessage `json:"-"`
+	CreatedBy      *string         `json:"createdBy,omitempty"` // API client ID
 }
 
 type Verdict string

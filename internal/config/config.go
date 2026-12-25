@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -62,6 +63,11 @@ type Config struct {
 	GrafanaWebhookTimestampHeader string
 	AlertLookback                 time.Duration // window starts this long before the alert
 	AlertServiceLabel             string        // alert label naming the service
+
+	// API authentication: SHA-256 hex of each key -> client ID. Required
+	// unless APIAuthDisabled is set explicitly (local development only).
+	APIKeys         map[string]string
+	APIAuthDisabled bool
 }
 
 // Load reads configuration from the environment. It returns an error if any
@@ -151,6 +157,19 @@ func Load() (*Config, error) {
 		cfg.AllowedServices)
 	if err != nil {
 		return nil, fmt.Errorf("config: SERVICE_DEPENDENCIES: %w", err)
+	}
+
+	cfg.APIKeys, err = parseAPIKeys(os.Getenv("API_KEYS"))
+	if err != nil {
+		return nil, fmt.Errorf("config: API_KEYS: %w", err)
+	}
+	if cfg.APIAuthDisabled, err = strconv.ParseBool(getEnv("API_AUTH_DISABLED", "false")); err != nil {
+		return nil, fmt.Errorf("config: API_AUTH_DISABLED: %w", err)
+	}
+	// Fail closed: forgetting to configure keys must not open the API.
+	if len(cfg.APIKeys) == 0 && !cfg.APIAuthDisabled {
+		return nil, fmt.Errorf("config: API_KEYS is required (generate one with: go run ./cmd/apikey -client <name>); " +
+			"set API_AUTH_DISABLED=true only for local development")
 	}
 
 	cfg.GrafanaWebhookSecret = os.Getenv("GRAFANA_WEBHOOK_SECRET")
@@ -267,7 +286,50 @@ func (c *Config) LogValue() slog.Value {
 		slog.String("grafana_webhook_max_skew", c.GrafanaWebhookMaxSkew.String()),
 		slog.String("alert_lookback", c.AlertLookback.String()),
 		slog.String("alert_service_label", c.AlertServiceLabel),
+		slog.Bool("api_auth_disabled", c.APIAuthDisabled),
+		slog.Any("api_clients", c.apiClients()),
 	)
+}
+
+// apiClients lists client IDs only; even key hashes stay out of logs.
+func (c *Config) apiClients() []string {
+	var out []string
+	for _, client := range c.APIKeys {
+		if !slices.Contains(out, client) {
+			out = append(out, client)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+var (
+	clientIDRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	sha256Re   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+// parseAPIKeys reads "client:sha256hex,client:sha256hex". A client may
+// have several keys, so a key can be rotated without downtime: add the
+// new one, move callers over, then remove the old.
+func parseAPIKeys(s string) (map[string]string, error) {
+	keys := make(map[string]string)
+	for entry := range strings.SplitSeq(s, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		client, hash, ok := strings.Cut(entry, ":")
+		if !ok || !clientIDRe.MatchString(client) || !sha256Re.MatchString(hash) {
+			// The entry itself is not echoed: it might be a raw key pasted
+			// by mistake.
+			return nil, fmt.Errorf("entry %d: want client:sha256hex (client 1-64 of A-Z a-z 0-9 . _ -, hash 64 lowercase hex)", len(keys)+1)
+		}
+		if other, dup := keys[hash]; dup {
+			return nil, fmt.Errorf("the same key is configured for %q and %q", other, client)
+		}
+		keys[hash] = client
+	}
+	return keys, nil
 }
 
 func getEnv(key, def string) string {
