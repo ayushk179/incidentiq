@@ -157,6 +157,56 @@ func (h *IncidentHandler) Retry(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// --- Report ---
+
+// reportResponse is the stored report plus its run metadata. Report and
+// LogCoverage are already JSON in the database; json.RawMessage embeds
+// them as-is instead of decoding and re-encoding.
+type reportResponse struct {
+	IncidentID       string          `json:"incidentId"`
+	RunNumber        int             `json:"runNumber"`
+	Verdict          model.Verdict   `json:"verdict"`
+	Summary          string          `json:"summary"`
+	AffectedServices []string        `json:"affectedServices"`
+	Report           json.RawMessage `json:"report"`
+	LogCoverage      json.RawMessage `json:"logCoverage"`
+	DurationMS       int             `json:"durationMs"`
+	LLMProvider      string          `json:"llmProvider"`
+	LLMModel         string          `json:"llmModel"`
+	PromptTokens     *int            `json:"promptTokens,omitempty"`
+	CompletionTokens *int            `json:"completionTokens,omitempty"`
+	CreatedAt        time.Time       `json:"createdAt"`
+}
+
+func (h *IncidentHandler) Report(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseUUID(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+
+	rep, err := h.svc.GetReport(r.Context(), id)
+	if err != nil {
+		handleServiceError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, reportResponse{
+		IncidentID:       rep.IncidentID.String(),
+		RunNumber:        rep.RunNumber,
+		Verdict:          rep.Verdict,
+		Summary:          rep.Summary,
+		AffectedServices: rep.AffectedServices,
+		Report:           rep.Report,
+		LogCoverage:      rep.LogCoverage,
+		DurationMS:       rep.DurationMS,
+		LLMProvider:      rep.LLMProvider,
+		LLMModel:         rep.LLMModel,
+		PromptTokens:     rep.PromptTokens,
+		CompletionTokens: rep.CompletionTokens,
+		CreatedAt:        rep.CreatedAt,
+	})
+}
+
 // --- helpers ---
 
 func parseUUID(w http.ResponseWriter, s string) (uuid.UUID, bool) {
@@ -169,8 +219,17 @@ func parseUUID(w http.ResponseWriter, s string) (uuid.UUID, bool) {
 }
 
 func handleServiceError(w http.ResponseWriter, err error) {
-	var ve *service.ValidationError
+	var (
+		ve       *service.ValidationError
+		notReady *service.ReportNotReadyError
+	)
 	switch {
+	case errors.As(err, &notReady):
+		writeJSON(w, http.StatusConflict, errorResponse{Error: errorBody{
+			Code:    "REPORT_NOT_READY",
+			Message: "the investigation has not completed",
+			Status:  string(notReady.Status),
+		}})
 	case errors.As(err, &ve):
 		details := make([]errorDetail, len(ve.Details))
 		for i, d := range ve.Details {

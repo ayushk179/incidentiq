@@ -13,6 +13,7 @@ type errorResponse struct {
 type errorBody struct {
 	Code    string        `json:"code"`
 	Message string        `json:"message"`
+	Status  string        `json:"status,omitempty"` // current incident status, for REPORT_NOT_READY
 	Details []errorDetail `json:"details,omitempty"`
 }
 

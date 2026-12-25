@@ -25,6 +25,7 @@ type IncidentRepository interface {
 	Get(ctx context.Context, id uuid.UUID) (*model.Incident, error)
 	List(ctx context.Context, params ListParams) (*ListResult, error)
 	Retry(ctx context.Context, id uuid.UUID) (*model.Incident, error)
+	GetLatestReport(ctx context.Context, incidentID uuid.UUID) (*model.InvestigationReport, error)
 }
 
 type ListParams struct {
@@ -388,6 +389,40 @@ func (r *PostgresIncidentRepo) ReapExpired(ctx context.Context, maxAttempts, lim
 		return nil, fmt.Errorf("repository: reap expired: %w", err)
 	}
 	return out, nil
+}
+
+// GetLatestReport returns the report of the incident's most recent run
+// (highest run_number), or ErrNotFound if it has none.
+func (r *PostgresIncidentRepo) GetLatestReport(ctx context.Context, incidentID uuid.UUID) (*model.InvestigationReport, error) {
+	var (
+		rep           model.InvestigationReport
+		pgID, pgIncID pgtype.UUID
+		verdict       string
+		report, cover []byte
+	)
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, incident_id, run_number, verdict, summary, affected_services,
+		       report, log_coverage, duration_ms, llm_provider, llm_model,
+		       prompt_tokens, completion_tokens, created_at
+		FROM investigation_reports
+		WHERE incident_id = $1
+		ORDER BY run_number DESC
+		LIMIT 1`, toPgtypeUUID(incidentID),
+	).Scan(&pgID, &pgIncID, &rep.RunNumber, &verdict, &rep.Summary, &rep.AffectedServices,
+		&report, &cover, &rep.DurationMS, &rep.LLMProvider, &rep.LLMModel,
+		&rep.PromptTokens, &rep.CompletionTokens, &rep.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("repository: get latest report: %w", err)
+	}
+	rep.ID = uuid.UUID(pgID.Bytes)
+	rep.IncidentID = uuid.UUID(pgIncID.Bytes)
+	rep.Verdict = model.Verdict(verdict)
+	rep.Report = report
+	rep.LogCoverage = cover
+	return &rep, nil
 }
 
 // scannable is satisfied by both pgx.Row and pgx.Rows.

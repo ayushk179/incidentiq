@@ -3,7 +3,9 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +26,21 @@ type Config struct {
 	WorkerMaxAttempts   int
 	WorkerShutdownGrace time.Duration
 	ReaperInterval      time.Duration
+
+	// Loki and log retrieval.
+	LokiURL          string
+	LokiTimeout      time.Duration // per HTTP attempt
+	LokiMaxRetries   int
+	LokiPageSize     int
+	LokiMaxLines     int // per query
+	FetchConcurrency int // Loki requests in flight per investigation
+	DiscoveryTopN    int // request IDs followed when none is supplied
+
+	// ServiceDependencies is the call graph: caller -> services it calls.
+	// Used by correlation, the mock provider, and later alert ingestion.
+	ServiceDependencies map[string][]string
+
+	LLMProvider string // only "mock" until Phase 4
 }
 
 // Load reads configuration from the environment. It returns an error if any
@@ -56,16 +73,22 @@ func Load() (*Config, error) {
 
 	ints := []struct {
 		key, def string
+		min      int
 		dst      *int
 	}{
-		{"WORKER_CONCURRENCY", "4", &cfg.WorkerConcurrency},
-		{"WORKER_MAX_ATTEMPTS", "3", &cfg.WorkerMaxAttempts},
+		{"WORKER_CONCURRENCY", "4", 1, &cfg.WorkerConcurrency},
+		{"WORKER_MAX_ATTEMPTS", "3", 1, &cfg.WorkerMaxAttempts},
+		{"LOKI_MAX_RETRIES", "3", 0, &cfg.LokiMaxRetries},
+		{"LOKI_PAGE_SIZE", "1000", 1, &cfg.LokiPageSize},
+		{"LOKI_MAX_LINES", "5000", 1, &cfg.LokiMaxLines},
+		{"FETCH_CONCURRENCY", "4", 1, &cfg.FetchConcurrency},
+		{"DISCOVERY_TOP_N", "3", 1, &cfg.DiscoveryTopN},
 	}
 	for _, n := range ints {
 		raw := getEnv(n.key, n.def)
 		v, err := strconv.Atoi(raw)
-		if err != nil || v < 1 {
-			return nil, fmt.Errorf("config: %s must be a positive integer, got %q", n.key, raw)
+		if err != nil || v < n.min {
+			return nil, fmt.Errorf("config: %s must be an integer >= %d, got %q", n.key, n.min, raw)
 		}
 		*n.dst = v
 	}
@@ -78,6 +101,7 @@ func Load() (*Config, error) {
 		{"WORKER_JOB_TIMEOUT", "3m", &cfg.WorkerJobTimeout},
 		{"WORKER_SHUTDOWN_GRACE", "20s", &cfg.WorkerShutdownGrace},
 		{"REAPER_INTERVAL", "30s", &cfg.ReaperInterval},
+		{"LOKI_TIMEOUT", "10s", &cfg.LokiTimeout},
 	}
 	for _, d := range durations {
 		raw := getEnv(d.key, d.def)
@@ -88,11 +112,75 @@ func Load() (*Config, error) {
 		*d.dst = v
 	}
 
+	cfg.LokiURL = getEnv("LOKI_URL", "http://localhost:3100")
+	if u, err := url.Parse(cfg.LokiURL); err != nil || u.Scheme == "" || u.Host == "" {
+		return nil, fmt.Errorf("config: LOKI_URL must be an absolute URL, got %q", cfg.LokiURL)
+	}
+
+	cfg.ServiceDependencies, err = ParseDependencies(
+		getEnv("SERVICE_DEPENDENCIES", "order-service:payment-service|inventory-service"),
+		cfg.AllowedServices)
+	if err != nil {
+		return nil, fmt.Errorf("config: SERVICE_DEPENDENCIES: %w", err)
+	}
+
+	cfg.LLMProvider = getEnv("LLM_PROVIDER", "mock")
+	if cfg.LLMProvider != "mock" {
+		return nil, fmt.Errorf("config: LLM_PROVIDER %q is not supported yet (only \"mock\")", cfg.LLMProvider)
+	}
+
 	return cfg, nil
+}
+
+// ParseDependencies parses "caller:callee1|callee2;caller2:callee3" into a
+// call graph. Every service must be in allowed: a typo here would silently
+// disable the call-graph rules, so it fails at startup instead.
+func ParseDependencies(raw string, allowed []string) (map[string][]string, error) {
+	graph := make(map[string][]string)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return graph, nil
+	}
+	known := func(s string) error {
+		if !slices.Contains(allowed, s) {
+			return fmt.Errorf("unknown service %q (not in ALLOWED_SERVICES)", s)
+		}
+		return nil
+	}
+	for entry := range strings.SplitSeq(raw, ";") {
+		caller, callees, found := strings.Cut(strings.TrimSpace(entry), ":")
+		caller = strings.TrimSpace(caller)
+		if !found || caller == "" || strings.TrimSpace(callees) == "" {
+			return nil, fmt.Errorf("entry %q: want caller:callee1|callee2", entry)
+		}
+		if err := known(caller); err != nil {
+			return nil, err
+		}
+		if _, dup := graph[caller]; dup {
+			return nil, fmt.Errorf("caller %q listed twice", caller)
+		}
+		for callee := range strings.SplitSeq(callees, "|") {
+			callee = strings.TrimSpace(callee)
+			if err := known(callee); err != nil {
+				return nil, err
+			}
+			if callee == caller {
+				return nil, fmt.Errorf("service %q cannot call itself", caller)
+			}
+			if !slices.Contains(graph[caller], callee) {
+				graph[caller] = append(graph[caller], callee)
+			}
+		}
+	}
+	return graph, nil
 }
 
 // LogValue implements slog.LogValuer so that logging cfg never leaks secrets.
 func (c *Config) LogValue() slog.Value {
+	lokiURL := "[invalid]"
+	if u, err := url.Parse(c.LokiURL); err == nil {
+		lokiURL = u.Redacted() // hides a password if one is embedded
+	}
 	return slog.GroupValue(
 		slog.String("addr", c.Addr),
 		slog.String("log_level", c.LogLevel.String()),
@@ -106,6 +194,15 @@ func (c *Config) LogValue() slog.Value {
 		slog.Int("worker_max_attempts", c.WorkerMaxAttempts),
 		slog.String("worker_shutdown_grace", c.WorkerShutdownGrace.String()),
 		slog.String("reaper_interval", c.ReaperInterval.String()),
+		slog.String("loki_url", lokiURL),
+		slog.String("loki_timeout", c.LokiTimeout.String()),
+		slog.Int("loki_max_retries", c.LokiMaxRetries),
+		slog.Int("loki_page_size", c.LokiPageSize),
+		slog.Int("loki_max_lines", c.LokiMaxLines),
+		slog.Int("fetch_concurrency", c.FetchConcurrency),
+		slog.Int("discovery_top_n", c.DiscoveryTopN),
+		slog.Any("service_dependencies", c.ServiceDependencies),
+		slog.String("llm_provider", c.LLMProvider),
 	)
 }
 

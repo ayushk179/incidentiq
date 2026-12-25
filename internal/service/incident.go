@@ -34,6 +34,7 @@ type IncidentService interface {
 	Get(ctx context.Context, id uuid.UUID) (*model.Incident, error)
 	List(ctx context.Context, params repository.ListParams) (*repository.ListResult, error)
 	Retry(ctx context.Context, id uuid.UUID) (*model.Incident, error)
+	GetReport(ctx context.Context, id uuid.UUID) (*model.InvestigationReport, error)
 }
 
 // compile-time check
@@ -96,6 +97,24 @@ func (s *Service) Retry(ctx context.Context, id uuid.UUID) (*model.Incident, err
 		return nil, fmt.Errorf("service: retry incident: %w", err)
 	}
 	return inc, nil
+}
+
+// GetReport returns the report of a COMPLETED incident. For any other
+// status it returns *ReportNotReadyError; COMPLETED is terminal and its
+// report is written in the same transaction, so it always has one.
+func (s *Service) GetReport(ctx context.Context, id uuid.UUID) (*model.InvestigationReport, error) {
+	inc, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("service: get report: %w", err)
+	}
+	if inc.Status != model.StatusCompleted {
+		return nil, &ReportNotReadyError{Status: inc.Status}
+	}
+	rep, err := s.repo.GetLatestReport(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("service: get report: %w", err)
+	}
+	return rep, nil
 }
 
 func (s *Service) validate(in CreateIncidentInput) error {

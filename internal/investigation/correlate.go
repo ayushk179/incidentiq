@@ -103,7 +103,7 @@ func (c *Correlator) Correlate(ev *Evidence) Correlation {
 			// purpose (an error line is also part of its request's trace).
 			// Only exact copies are dropped; similar lines at different
 			// times are real, separate events (retries, repeats).
-			key := service + "\x00" + strconv.FormatInt(e.Timestamp.UnixNano(), 10) + "\x00" + e.Line
+			key := identity(service, e.Timestamp, e.Line)
 			if _, dup := seen[key]; dup {
 				out.Stats.Duplicates++
 				continue
@@ -150,6 +150,15 @@ func (c *Correlator) Correlate(ev *Evidence) Correlation {
 	out.FirstErrors = c.orderChain(firstErrors(all))
 	return out
 }
+
+// identity identifies one captured line: same service, same Loki
+// timestamp, same text. Used for de-duplication and to look up line IDs.
+func identity(service string, lokiTime time.Time, raw string) string {
+	return service + "\x00" + strconv.FormatInt(lokiTime.UnixNano(), 10) + "\x00" + raw
+}
+
+// key is the event's identity.
+func (e Event) key() string { return identity(e.Service, e.LokiTime, e.Raw) }
 
 // compareEvents is a total order: event time, then service, then Loki
 // time, then the raw line. Cross-service order assumes synchronized clocks.

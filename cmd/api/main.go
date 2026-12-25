@@ -19,6 +19,8 @@ import (
 	"github.com/ayushk179/incidentiq/internal/config"
 	"github.com/ayushk179/incidentiq/internal/db"
 	"github.com/ayushk179/incidentiq/internal/handler"
+	"github.com/ayushk179/incidentiq/internal/investigation"
+	"github.com/ayushk179/incidentiq/internal/loki"
 	"github.com/ayushk179/incidentiq/internal/middleware"
 	"github.com/ayushk179/incidentiq/internal/repository"
 	"github.com/ayushk179/incidentiq/internal/service"
@@ -85,6 +87,7 @@ func run(ctx context.Context) error {
 	mux.HandleFunc("GET /api/v1/incidents/{id}", incidents.Get)
 	mux.HandleFunc("GET /api/v1/incidents", incidents.List)
 	mux.HandleFunc("POST /api/v1/incidents/{id}/retry", incidents.Retry)
+	mux.HandleFunc("GET /api/v1/incidents/{id}/report", incidents.Report)
 
 	srv := &http.Server{
 		Addr: cfg.Addr,
@@ -96,7 +99,26 @@ func run(ctx context.Context) error {
 		),
 	}
 
-	workers := worker.NewPool(repo, worker.StubProcessor{Logger: logger}, worker.Config{
+	// Investigation pipeline: Loki client -> fetcher -> correlator -> provider.
+	lokiClient := loki.New(loki.Config{
+		BaseURL:    cfg.LokiURL,
+		Timeout:    cfg.LokiTimeout,
+		MaxRetries: cfg.LokiMaxRetries,
+		PageSize:   cfg.LokiPageSize,
+		MaxLines:   cfg.LokiMaxLines,
+	}, nil)
+	callGraph := investigation.CallGraph(cfg.ServiceDependencies)
+	processor := investigation.NewProcessor(
+		investigation.NewFetcher(lokiClient, investigation.FetchConfig{
+			Concurrency: cfg.FetchConcurrency,
+			TopN:        cfg.DiscoveryTopN,
+		}),
+		investigation.NewCorrelator(callGraph, investigation.DefaultSkewTolerance),
+		investigation.NewMockProvider(callGraph), // config.Load accepts only "mock" for now
+		logger,
+	)
+
+	workers := worker.NewPool(repo, processor, worker.Config{
 		Concurrency:   cfg.WorkerConcurrency,
 		PollInterval:  cfg.WorkerPollInterval,
 		JobTimeout:    cfg.WorkerJobTimeout,

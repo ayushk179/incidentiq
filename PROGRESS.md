@@ -40,7 +40,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] Request-ID discovery when none supplied (ranking as a pure function; error-line fetch wired in the fan-out step)
 - [x] Concurrent per-service fetch + partial failure handling (two phases: error lines, then request traces) — live-tested
 - [x] Correlation: normalize, sort, dedupe, first-error chain (call-graph near-tie rule) — live-tested
-- [ ] Heuristic mock LLM provider, end-to-end pipeline working
+- [x] Heuristic mock LLM provider, end-to-end pipeline working (GET report endpoint; scenarios A–E verified live)
 
 ## Phase 4 — AI integration
 - [ ] Provider interface finalized
@@ -81,6 +81,10 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-25 | Correlation is neutral and pure; "blame the service named in the error" rule lives in the mock provider | Keeps facts separate from interpretation; scenario A shows time order alone blames the symptom | put blame heuristics in correlation |
 | 2026-12-25 | Near-tie rule: callee first when first errors are within 100ms (assumed clock jitter, not measured) | A caller logs its failure just after the callee fails | pure time order |
 | 2026-12-25 | Demo scenario request IDs made unique per run | Fixed IDs merged separate runs into one request timeline (seen live) | split timelines by time gaps in correlation |
+| 2026-12-25 | Mock provider: first error of each followed request; blame the callee named in its error text; confidence by what the origin itself logged | Deterministic, no API key, reproduces A–E; the blame rule fixes scenarios where the root cause logs no error (A, C) | pure time order; LLM only |
+| 2026-12-25 | Provider interface provisional; line IDs assigned before the provider, in request-rank order | Phase 4 finalizes it with context builder, redaction and validator; IDs make every claim checkable | provider numbers its own lines |
+| 2026-12-25 | Call graph from SERVICE_DEPENDENCIES, validated against ALLOWED_SERVICES at startup | A typo would silently disable the blame and near-tie rules | hard-coded graph; discover from traces |
+| 2026-12-25 | GET report returns latest run; 409 REPORT_NOT_READY carries current status | Clients can tell pending from failed without a second call | 404 until ready |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |

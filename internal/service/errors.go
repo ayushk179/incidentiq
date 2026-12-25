@@ -3,6 +3,8 @@ package service
 import (
 	"fmt"
 	"strings"
+
+	"github.com/ayushk179/incidentiq/internal/model"
 )
 
 // ValidationError is returned when input fails business validation.
@@ -31,4 +33,14 @@ func (e *ValidationError) add(field, issue string) {
 
 func (e *ValidationError) hasErrors() bool {
 	return len(e.Details) > 0
+}
+
+// ReportNotReadyError means the incident exists but has no completed
+// report yet. It carries the current status so the API can say why.
+type ReportNotReadyError struct {
+	Status model.Status
+}
+
+func (e *ReportNotReadyError) Error() string {
+	return fmt.Sprintf("report not ready: incident is %s", e.Status)
 }

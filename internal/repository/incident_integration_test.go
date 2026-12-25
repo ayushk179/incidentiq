@@ -660,3 +660,53 @@ func TestFencingStory(t *testing.T) {
 		t.Errorf("reports = %d, want exactly 1", n)
 	}
 }
+
+func TestGetLatestReport(t *testing.T) {
+	ctx := context.Background()
+	repo := newRepo(t)
+
+	inc := claimOne(t, repo, "w1")
+	if _, err := repo.GetLatestReport(ctx, inc.ID); !errors.Is(err, repository.ErrNotFound) {
+		t.Fatalf("no report yet: err = %v, want ErrNotFound", err)
+	}
+
+	// Synthetic: force a second run after a completed one, to check that
+	// the highest run_number wins (normally run 2 follows a FAILED run 1).
+	first := stubReport()
+	first.Summary = "run 1"
+	if err := repo.Complete(ctx, inc.ID, *inc.LeaseToken, first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testPool.Exec(ctx, "UPDATE incidents SET status = 'FAILED' WHERE id = $1", inc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Retry(ctx, inc.ID); err != nil {
+		t.Fatal(err)
+	}
+	again, err := repo.Claim(ctx, "w1", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := stubReport()
+	second.Summary = "run 2"
+	tokens := 42
+	second.PromptTokens = &tokens
+	if err := repo.Complete(ctx, again.ID, *again.LeaseToken, second); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := repo.GetLatestReport(ctx, inc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RunNumber != 2 || got.Summary != "run 2" || got.ID != second.ID || got.IncidentID != inc.ID {
+		t.Errorf("latest = run %d %q, want run 2", got.RunNumber, got.Summary)
+	}
+	if got.PromptTokens == nil || *got.PromptTokens != 42 || got.CompletionTokens != nil {
+		t.Errorf("tokens = %v/%v, want 42/nil", got.PromptTokens, got.CompletionTokens)
+	}
+	if string(got.Report) != `{"k": "v"}` || got.Verdict != model.VerdictInsufficientEvidence ||
+		len(got.AffectedServices) != 1 || got.DurationMS != 1234 || got.CreatedAt.IsZero() {
+		t.Errorf("report fields: %+v", got)
+	}
+}

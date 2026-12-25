@@ -32,6 +32,9 @@ func (f *fakeRepo) List(_ context.Context, _ repository.ListParams) (*repository
 func (f *fakeRepo) Retry(_ context.Context, _ uuid.UUID) (*model.Incident, error) {
 	return &model.Incident{}, nil
 }
+func (f *fakeRepo) GetLatestReport(_ context.Context, _ uuid.UUID) (*model.InvestigationReport, error) {
+	return &model.InvestigationReport{}, nil
+}
 
 func validInput() CreateIncidentInput {
 	now := time.Now().UTC()
