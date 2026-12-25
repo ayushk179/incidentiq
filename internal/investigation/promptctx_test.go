@@ -226,9 +226,18 @@ func TestCutLine(t *testing.T) {
 
 func TestBuildEmpty(t *testing.T) {
 	t.Parallel()
-	in := build(t, ContextConfig{}, &Evidence{ErrorLines: map[string][]loki.Entry{}})
+	ev := &Evidence{ErrorLines: map[string][]loki.Entry{}}
+	ev.Coverage.ErrorFetches = []FetchCoverage{
+		{Service: "order-service"}, {Service: "payment-service"}, {Service: "inventory-service", Error: "loki: HTTP 503"},
+	}
+	in := build(t, ContextConfig{}, ev)
 	if len(in.Lines) != 0 || !strings.Contains(in.Prompt.User, "(no log lines)") {
 		t.Errorf("empty context: %+v\n%s", in.Context, in.Prompt.User)
+	}
+	// An empty evidence block must still say that the search ran and found nothing.
+	want := "Error-level lines found in the incident window, per service: order-service 0, payment-service 0, inventory-service (search failed)."
+	if !strings.Contains(in.Prompt.User, want) {
+		t.Errorf("prompt lacks %q:\n%s", want, in.Prompt.User)
 	}
 
 }

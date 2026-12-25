@@ -200,6 +200,9 @@ func TestAnalyzeErrors(t *testing.T) {
 			if got := fake.count(); got != tt.requests {
 				t.Errorf("requests = %d, want %d", got, tt.requests)
 			}
+			if n, _ := c.Counters(); n != int64(tt.requests) {
+				t.Errorf("Counters() requests = %d, want %d", n, tt.requests)
+			}
 			if tt.waits != nil && fmt.Sprint(*waits) != fmt.Sprint(tt.waits) {
 				t.Errorf("waits = %v, want %v", *waits, tt.waits)
 			}

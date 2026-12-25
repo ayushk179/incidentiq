@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/ayushk179/incidentiq/internal/investigation"
@@ -52,6 +53,11 @@ type Client struct {
 	http    *http.Client
 	limiter *limiter
 
+	// For measurement (the eval harness): HTTP requests sent, and time
+	// spent waiting for the limiter or between retries.
+	requests  atomic.Int64
+	waitNanos atomic.Int64
+
 	// Overridable in tests, so retries need no real waiting.
 	backoffBase, backoffMax time.Duration
 	sleep                   func(ctx context.Context, d time.Duration) bool
@@ -78,7 +84,13 @@ func New(cfg Config, httpClient *http.Client) (*Client, error) {
 	}, nil
 }
 
-func (c *Client) Name() string  { return "gemini" }
+func (c *Client) Name() string { return "gemini" }
+
+// Counters returns the HTTP requests sent so far and the time spent
+// waiting (rate limiter, retry backoff). Safe for concurrent use.
+func (c *Client) Counters() (requests int64, waited time.Duration) {
+	return c.requests.Load(), time.Duration(c.waitNanos.Load())
+}
 func (c *Client) Model() string { return c.cfg.Model }
 
 // Analyze sends the prompt (and, on a repair, the previous answer and the
@@ -100,14 +112,18 @@ func (c *Client) Analyze(ctx context.Context, in investigation.AnalysisInput) (*
 			if dl, has := ctx.Deadline(); has && time.Until(dl) < d {
 				return nil, fmt.Errorf("gemini: not enough time left to retry: %w", lastErr)
 			}
+			c.waitNanos.Add(int64(d))
 			if !c.sleep(ctx, d) {
 				return nil, fmt.Errorf("gemini: %w (last error: %w)", ctx.Err(), lastErr)
 			}
 		}
+		waitStart := time.Now()
 		if err := c.limiter.wait(ctx); err != nil {
 			return nil, fmt.Errorf("gemini: waiting for the rate limit: %w", err)
 		}
+		c.waitNanos.Add(int64(time.Since(waitStart)))
 
+		c.requests.Add(1)
 		an, err := c.do(ctx, body)
 		if err == nil {
 			return an, nil

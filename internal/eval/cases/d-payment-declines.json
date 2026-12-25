@@ -1,0 +1,14 @@
+{
+  "id": "D",
+  "title": "Payments failing",
+  "description": "Payments are failing for new orders.",
+  "source": "real: demo scenario D captured from Loki on 2026-12-25",
+  "services": ["order-service", "payment-service", "inventory-service"],
+  "logs": [
+    {"us": 0, "service": "order-service", "line": {"level": "INFO", "msg": "received order", "request_id": "req-scenario-ord-D001-124841", "order_id": "ord-D001", "amount": 149.5, "item": "phone"}},
+    {"us": 326, "service": "payment-service", "line": {"level": "INFO", "msg": "processing payment", "request_id": "req-scenario-ord-D001-124841", "order_id": "ord-D001", "amount": 149.5}},
+    {"us": 380, "service": "payment-service", "line": {"level": "ERROR", "msg": "payment declined", "request_id": "req-scenario-ord-D001-124841", "order_id": "ord-D001", "reason": "simulated decline"}},
+    {"us": 651, "service": "order-service", "line": {"level": "ERROR", "msg": "payment failed", "request_id": "req-scenario-ord-D001-124841", "order_id": "ord-D001", "error": "payment-service returned 500"}}
+  ],
+  "expect": {"verdict": "ROOT_CAUSE_IDENTIFIED", "origins": ["payment-service"], "keyLines": ["payment declined"]}
+}

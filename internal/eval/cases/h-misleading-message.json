@@ -1,0 +1,85 @@
+{
+  "id": "H",
+  "title": "Inventory timeouts",
+  "description": "Orders fail with inventory timeouts.",
+  "source": "synthetic: the caller's error names inventory-service, but inventory answered quickly; order-service exhausted its own deadline waiting for a database connection",
+  "services": [
+    "order-service",
+    "payment-service",
+    "inventory-service"
+  ],
+  "logs": [
+    {
+      "us": 0,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-ord-H777",
+        "order_id": "ord-H777"
+      }
+    },
+    {
+      "us": 4000,
+      "service": "order-service",
+      "line": {
+        "level": "WARN",
+        "msg": "db connection pool exhausted, waiting for a connection",
+        "request_id": "req-ord-H777",
+        "pool_size": 10,
+        "in_use": 10
+      }
+    },
+    {
+      "us": 4946000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "db connection acquired",
+        "request_id": "req-ord-H777",
+        "waited_ms": 4942
+      }
+    },
+    {
+      "us": 4951000,
+      "service": "inventory-service",
+      "line": {
+        "level": "INFO",
+        "msg": "reserving inventory",
+        "request_id": "req-ord-H777",
+        "order_id": "ord-H777"
+      }
+    },
+    {
+      "us": 4989000,
+      "service": "inventory-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory reserved",
+        "request_id": "req-ord-H777",
+        "order_id": "ord-H777",
+        "duration_ms": 38
+      }
+    },
+    {
+      "us": 5000400,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory reservation failed",
+        "request_id": "req-ord-H777",
+        "order_id": "ord-H777",
+        "error": "inventory-service: context deadline exceeded"
+      }
+    }
+  ],
+  "expect": {
+    "verdict": "ROOT_CAUSE_IDENTIFIED",
+    "origins": [
+      "order-service"
+    ],
+    "keyLines": [
+      "db connection pool exhausted, waiting for a connection"
+    ]
+  }
+}

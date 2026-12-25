@@ -1,0 +1,15 @@
+{
+  "id": "B",
+  "title": "Orders fail after payment",
+  "description": "Orders are being rejected with a server error.",
+  "source": "real: demo scenario B captured from Loki on 2026-12-25, some fields trimmed",
+  "services": ["order-service", "payment-service", "inventory-service"],
+  "logs": [
+    {"us": 0, "service": "order-service", "line": {"level": "INFO", "msg": "received order", "request_id": "req-scenario-ord-B001-125812", "order_id": "ord-B001"}},
+    {"us": 14000, "service": "payment-service", "line": {"level": "INFO", "msg": "processing payment", "request_id": "req-scenario-ord-B001-125812", "order_id": "ord-B001"}},
+    {"us": 17000, "service": "inventory-service", "line": {"level": "INFO", "msg": "reserving inventory", "request_id": "req-scenario-ord-B001-125812", "order_id": "ord-B001"}},
+    {"us": 18000, "service": "inventory-service", "line": {"level": "ERROR", "msg": "inventory unavailable", "request_id": "req-scenario-ord-B001-125812", "order_id": "ord-B001", "reason": "simulated out-of-stock"}},
+    {"us": 19000, "service": "order-service", "line": {"level": "ERROR", "msg": "inventory reservation failed", "request_id": "req-scenario-ord-B001-125812", "order_id": "ord-B001", "error": "inventory-service returned 500"}}
+  ],
+  "expect": {"verdict": "ROOT_CAUSE_IDENTIFIED", "origins": ["inventory-service"], "keyLines": ["inventory unavailable"]}
+}

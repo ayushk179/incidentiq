@@ -1,0 +1,13 @@
+{
+  "id": "E",
+  "title": "Order API returning errors",
+  "description": "The order API returns 500 for some requests.",
+  "source": "real: demo scenario E captured from Loki on 2026-12-25",
+  "services": ["order-service", "payment-service", "inventory-service"],
+  "logs": [
+    {"us": 0, "service": "order-service", "line": {"level": "INFO", "msg": "received order", "request_id": "req-scenario-ord-E001-124841", "order_id": "ord-E001", "amount": 74.99, "item": "tablet"}},
+    {"us": 47, "service": "order-service", "line": {"level": "ERROR", "msg": "triggering panic for scenario E", "request_id": "req-scenario-ord-E001-124841", "order_id": "ord-E001"}},
+    {"us": 64, "service": "order-service", "line": {"level": "ERROR", "msg": "panic recovered", "panic": "scenario E: intentional panic for order ord-E001", "request_id": ""}}
+  ],
+  "expect": {"verdict": "ROOT_CAUSE_IDENTIFIED", "origins": ["order-service"], "keyLines": ["triggering panic for scenario E"]}
+}

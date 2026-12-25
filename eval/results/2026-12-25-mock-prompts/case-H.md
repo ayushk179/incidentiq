@@ -1,0 +1,46 @@
+# Case H: what the model saw
+
+Source: synthetic: the caller's error names inventory-service, but inventory answered quickly; order-service exhausted its own deadline waiting for a database connection  
+Expected: ROOT_CAUSE_IDENTIFIED order-service  
+Result: FAIL
+
+The system prompt (identical for every case) is in `system-prompt.md`.
+
+## Call 1
+
+### User prompt
+
+~~~text
+<incident>
+title: "Inventory timeouts"
+description: "Orders fail with inventory timeouts."
+services: order-service, payment-service, inventory-service
+window: 2026-12-25T11:59:00Z to 2026-12-25T12:05:00Z
+</incident>
+
+Service dependencies (caller -> services it calls):
+- order-service -> payment-service, inventory-service
+
+What was collected:
+- Error-level lines found in the incident window, per service: order-service 1, payment-service 0, inventory-service 0.
+- No request ID was given; 1 request(s) were followed out of 1 candidates found in error logs.
+- Secrets and personal data were replaced with [REDACTED:<kind>] markers.
+- Timestamps come from each service's own clock; cross-service order assumes synchronized clocks.
+
+<evidence>
+Request "req-ord-H777" (rank 1 of 1 followed):
+L001 2026-12-25T12:00:00Z order-service INFO "received order" order_id="ord-H777"
+L002 2026-12-25T12:00:00.004Z order-service WARN "db connection pool exhausted, waiting for a connection" in_use="10" pool_size="10"
+L003 2026-12-25T12:00:04.946Z order-service INFO "db connection acquired" waited_ms="4942"
+L004 2026-12-25T12:00:04.951Z inventory-service INFO "reserving inventory" order_id="ord-H777"
+L005 2026-12-25T12:00:04.989Z inventory-service INFO "inventory reserved" duration_ms="38" order_id="ord-H777"
+L006 2026-12-25T12:00:05.0004Z order-service ERROR "inventory reservation failed" error="inventory-service: context deadline exceeded" order_id="ord-H777"
+</evidence>
+~~~
+
+### Raw answer
+
+~~~json
+{"verdict":"ROOT_CAUSE_IDENTIFIED","summary":"Most likely root cause: inventory-service did not respond in time (confidence MEDIUM), first seen in request req-ord-H777 at 2026-12-25T12:00:05Z.","hypotheses":[{"rank":1,"title":"inventory-service did not respond in time","originatingService":"inventory-service","confidence":"MEDIUM","reasoning":"The first error of request req-ord-H777 is in order-service (L006: \"inventory reservation failed: inventory-service: context deadline exceeded\"). Its error names inventory-service, a service order-service calls. inventory-service logged no error for this request, but its lines show it was involved.","evidenceIds":["L006","L005"]}],"timeline":[{"logId":"L002","description":"order-service: db connection pool exhausted, waiting for a connection"},{"logId":"L006","description":"order-service: inventory reservation failed: inventory-service: context deadline exceeded"}],"affectedServices":["inventory-service","order-service"],"remediation":["Check inventory-service latency, saturation and dependencies at the time of the incident.","Review order-service's timeout and retry policy for calls to inventory-service."],"uncertainties":["inventory-service logged no error for request req-ord-H777; it is implicated by order-service's error message.","Cross-service ordering assumes synchronized clocks."]}
+~~~
+

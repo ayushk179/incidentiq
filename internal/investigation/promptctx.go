@@ -303,6 +303,20 @@ func (b *ContextBuilder) renderUser(inc *model.Incident, c Correlation, all []Li
 // coverageNotes tells the model what it is not seeing, so it can say so.
 func coverageNotes(inc *model.Incident, c Correlation, cov Coverage, s ContextStats) []string {
 	var notes []string
+	// What the error search found, including zeros: "we looked and found
+	// nothing" is evidence, and differs from "we could not look". Without
+	// this an empty <evidence> block reads as missing data.
+	if len(cov.ErrorFetches) > 0 {
+		var found []string
+		for _, f := range cov.ErrorFetches {
+			if f.Error == "" {
+				found = append(found, fmt.Sprintf("%s %d", f.Service, f.Lines))
+			} else {
+				found = append(found, f.Service+" (search failed)")
+			}
+		}
+		notes = append(notes, "Error-level lines found in the incident window, per service: "+strings.Join(found, ", ")+".")
+	}
 	if d := cov.Discovery; inc.RequestID == nil && d != nil {
 		notes = append(notes, fmt.Sprintf("No request ID was given; %d request(s) were followed out of %d candidates found in error logs.",
 			len(c.Requests), len(d.Candidates)))

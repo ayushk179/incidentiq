@@ -1,0 +1,731 @@
+{
+  "date": "2026-12-25T15:17:25Z",
+  "model": "gemini-3.6-flash",
+  "provider": "gemini",
+  "results": [
+    {
+      "case": "A",
+      "source": "real: demo scenario A captured from Loki on 2026-12-25, some fields trimmed",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "timeout mode active, sleeping"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "promptTokens": 922,
+      "completionTokens": 1849,
+      "durationMs": 49314,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Checkout requests timed out because payment-service was running in an active timeout mode that caused it to sleep during processing. As a result, order-service exceeded its 5-second context deadline waiting for a response from payment-service.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "payment-service timeout mode causing client request deadlines to exceed",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "payment-service explicitly logged that timeout mode was active and entered a sleep state immediately after receiving the payment request (L002, L003). This delay caused order-service to reach its 5-second HTTP timeout (L004).",
+            "evidenceIds": [
+              "L002",
+              "L003",
+              "L004"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L001",
+            "description": "order-service receives order ord-A001"
+          },
+          {
+            "logId": "L002",
+            "description": "payment-service begins processing payment for ord-A001"
+          },
+          {
+            "logId": "L003",
+            "description": "payment-service logs active timeout mode and sleeps"
+          },
+          {
+            "logId": "L004",
+            "description": "order-service times out after 5 seconds waiting for payment-service headers"
+          }
+        ],
+        "affectedServices": [
+          "order-service",
+          "payment-service"
+        ],
+        "remediation": [
+          "Inspect payment-service configuration and disable artificial timeout/sleep modes or chaos injection flags.",
+          "Verify timeout settings between order-service and payment-service to ensure proper resilience and fallback handling."
+        ],
+        "uncertainties": [
+          "Assumed synchronized clocks between order-service and payment-service.",
+          "Logs do not reveal what triggered or enabled timeout mode in payment-service."
+        ]
+      }
+    },
+    {
+      "case": "B",
+      "source": "real: demo scenario B captured from Loki on 2026-12-25, some fields trimmed",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "inventory-service"
+        ],
+        "keyLines": [
+          "inventory unavailable"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "inventory-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "promptTokens": 952,
+      "completionTokens": 1845,
+      "durationMs": 29800,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Order processing failed following payment because inventory-service failed to reserve inventory. The inventory-service threw an out-of-stock error, causing order-service to receive an HTTP 500 status code and abort the order.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Inventory reservation failure due to simulated out-of-stock condition",
+            "originatingService": "inventory-service",
+            "confidence": "HIGH",
+            "reasoning": "inventory-service explicitly logged an ERROR while reserving inventory for order ord-B001 with reason 'simulated out-of-stock', which led order-service to report a 500 response from inventory-service.",
+            "evidenceIds": [
+              "L004",
+              "L005"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L001",
+            "description": "order-service received order ord-B001."
+          },
+          {
+            "logId": "L002",
+            "description": "payment-service initiated payment processing for order ord-B001."
+          },
+          {
+            "logId": "L003",
+            "description": "inventory-service attempted to reserve inventory for order ord-B001."
+          },
+          {
+            "logId": "L004",
+            "description": "inventory-service logged an error indicating inventory unavailable due to simulated out-of-stock."
+          },
+          {
+            "logId": "L005",
+            "description": "order-service recorded inventory reservation failure due to inventory-service returning 500."
+          }
+        ],
+        "affectedServices": [
+          "inventory-service",
+          "order-service"
+        ],
+        "remediation": [
+          "Check inventory-service configuration to disable simulated out-of-stock flags in production.",
+          "Ensure order-service triggers a payment reversal or refund logic when inventory reservation fails post-payment."
+        ],
+        "uncertainties": [
+          "Only one request log trace was captured in the provided logs.",
+          "Clocks across services are assumed to be synchronized."
+        ]
+      }
+    },
+    {
+      "case": "C",
+      "source": "real: demo scenario C captured from Loki on 2026-12-25",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "returning malformed response body"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "promptTokens": 930,
+      "completionTokens": 1284,
+      "durationMs": 24046,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "The checkout process failed because payment-service returned a malformed response body during payment processing. As a result, order-service failed to parse the payment response and logged a payment error.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Malformed response payload from payment-service",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "payment-service logged a warning that it returned a malformed response body (L003). order-service subsequently failed to parse this payload due to an invalid character in JSON syntax (L004).",
+            "evidenceIds": [
+              "L002",
+              "L003",
+              "L004"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L001",
+            "description": "order-service received order ord-C001 for device."
+          },
+          {
+            "logId": "L002",
+            "description": "payment-service started processing payment for order ord-C001."
+          },
+          {
+            "logId": "L003",
+            "description": "payment-service logged a warning that it returned a malformed response body."
+          },
+          {
+            "logId": "L004",
+            "description": "order-service failed to process the payment response due to a malformed response body."
+          }
+        ],
+        "affectedServices": [
+          "payment-service",
+          "order-service"
+        ],
+        "remediation": [
+          "Inspect payment-service response serialization code to ensure valid JSON payloads are returned.",
+          "Add automated contract tests between order-service and payment-service to prevent malformed payload regressions."
+        ],
+        "uncertainties": [
+          "Only one request sample was available in the provided log window.",
+          "The internal reason why payment-service produced an invalid JSON body is not logged."
+        ]
+      }
+    },
+    {
+      "case": "D",
+      "source": "real: demo scenario D captured from Loki on 2026-12-25",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "payment declined"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "promptTokens": 921,
+      "completionTokens": 1701,
+      "durationMs": 54570,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Payment processing failed because payment-service explicitly declined the transaction for order ord-D001 with the reason 'simulated decline'. This failure returned an HTTP 500 status to order-service, causing the overall order process to fail.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Simulated decline in payment-service",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "Log L003 shows payment-service explicitly logging a payment decline due to 'simulated decline'. This directly caused payment-service to return an HTTP 500 error back to order-service as observed in L004.",
+            "evidenceIds": [
+              "L002",
+              "L003",
+              "L004"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L001",
+            "description": "order-service received order ord-D001 for item 'phone' with amount 149.5."
+          },
+          {
+            "logId": "L002",
+            "description": "payment-service began processing payment for order ord-D001."
+          },
+          {
+            "logId": "L003",
+            "description": "payment-service declined payment for order ord-D001 with reason 'simulated decline'."
+          },
+          {
+            "logId": "L004",
+            "description": "order-service logged payment failure because payment-service returned an HTTP 500 response."
+          }
+        ],
+        "affectedServices": [
+          "payment-service",
+          "order-service"
+        ],
+        "remediation": [
+          "Disable simulated decline flags or test mock behaviors in payment-service configuration for production environment.",
+          "Update payment-service error handling to return appropriate 4xx status codes for payment declines rather than 500 server errors."
+        ],
+        "uncertainties": [
+          "Only a single order request trace was included in the provided evidence logs.",
+          "Assumed timestamps are synchronized across services."
+        ]
+      }
+    },
+    {
+      "case": "E",
+      "source": "real: demo scenario E captured from Loki on 2026-12-25",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "order-service"
+        ],
+        "keyLines": [
+          "triggering panic for scenario E"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "order-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "promptTokens": 868,
+      "completionTokens": 1501,
+      "durationMs": 24246,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "The order-service encountered an intentional panic (scenario E) while processing order ord-E001. The order-service panic handler caught the failure, returning HTTP 500 responses to clients.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Intentional panic in order-service",
+            "originatingService": "order-service",
+            "confidence": "HIGH",
+            "reasoning": "Log lines from order-service explicitly show 'triggering panic for scenario E' followed by panic recovery during the processing of order ord-E001.",
+            "evidenceIds": [
+              "L002",
+              "L003"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L001",
+            "description": "order-service received order ord-E001 for item tablet"
+          },
+          {
+            "logId": "L002",
+            "description": "order-service triggered panic for scenario E"
+          },
+          {
+            "logId": "L003",
+            "description": "order-service recovered from the intentional panic"
+          }
+        ],
+        "affectedServices": [
+          "order-service"
+        ],
+        "remediation": [
+          "Inspect order-service source code for scenario E test hooks and ensure debug/test flags are disabled in production.",
+          "Audit configuration files and environment variables to ensure simulated failure flags are turned off."
+        ],
+        "uncertainties": [
+          "Whether scenario E panic code was activated via order payload data or environment configuration."
+        ]
+      }
+    },
+    {
+      "case": "F",
+      "source": "synthetic: 30 unrelated client decode errors plus one payment gateway failure",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "bank gateway call failed"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service",
+        "order-service"
+      ],
+      "confidences": [
+        "HIGH",
+        "HIGH"
+      ],
+      "attempts": 1,
+      "promptTokens": 2646,
+      "completionTokens": 1727,
+      "durationMs": 30510,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Payment failures occurred because payment-service timed out while calling the external bank gateway, returning 502 errors to order-service. In addition, order-service experienced a high volume of log noise caused by client requests submitting malformed JSON payloads.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Bank gateway timeout in payment-service",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "payment-service directly logged a context deadline exceeded error while posting to the external bank gateway (https://gateway.bank.example/charge), resulting in a 502 error returned to order-service.",
+            "evidenceIds": [
+              "L002",
+              "L003",
+              "L004"
+            ]
+          },
+          {
+            "rank": 2,
+            "title": "Malformed JSON payloads sent to order-service",
+            "originatingService": "order-service",
+            "confidence": "HIGH",
+            "reasoning": "order-service repeatedly failed to parse incoming client order requests due to invalid JSON formatting ('invalid character } looking for beginning of object key string'), causing high error log volume.",
+            "evidenceIds": [
+              "L006",
+              "L008",
+              "L009",
+              "L036"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L003",
+            "description": "payment-service timed out calling the bank gateway for order ord-F001."
+          },
+          {
+            "logId": "L004",
+            "description": "order-service recorded payment failure after receiving a 502 from payment-service."
+          },
+          {
+            "logId": "L006",
+            "description": "order-service failed to decode malformed JSON order request."
+          }
+        ],
+        "affectedServices": [
+          "payment-service",
+          "order-service"
+        ],
+        "remediation": [
+          "Investigate external bank gateway health and increase payment-service request timeouts or implement circuit breaking.",
+          "Add payload validation at the API gateway to reject malformed JSON before reaching order-service."
+        ],
+        "uncertainties": [
+          "Only 3 out of 20 candidate error requests were fully traced in the provided logs.",
+          "No telemetry or logs were available from inventory-service or the external bank gateway."
+        ]
+      }
+    },
+    {
+      "case": "G",
+      "source": "synthetic: an inventory out-of-stock and an unrelated payment decline",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "inventory-service",
+          "payment-service"
+        ],
+        "keyLines": [
+          "inventory unavailable",
+          "payment declined"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "inventory-service",
+        "payment-service"
+      ],
+      "confidences": [
+        "HIGH",
+        "HIGH"
+      ],
+      "attempts": 1,
+      "promptTokens": 1188,
+      "completionTokens": 2288,
+      "durationMs": 127408,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Order processing failed across two separate requests due to distinct functional rejections by downstream services. Request req-ord-G101 failed when inventory-service reported item sku-4411 out of stock, while request req-ord-G202 failed when payment-service received a card decline for insufficient funds.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Inventory depletion for item sku-4411",
+            "originatingService": "inventory-service",
+            "confidence": "HIGH",
+            "reasoning": "inventory-service logged an explicit ERROR stating item sku-4411 was out of stock for order ord-G101, which directly led to order-service recording an inventory reservation failure.",
+            "evidenceIds": [
+              "L004",
+              "L005"
+            ]
+          },
+          {
+            "rank": 2,
+            "title": "Payment decline due to insufficient funds",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "payment-service logged an explicit ERROR stating the card issuer declined payment due to insufficient funds for order ord-G202, causing order-service to fail the payment step.",
+            "evidenceIds": [
+              "L008",
+              "L009"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L001",
+            "description": "order-service received order ord-G101."
+          },
+          {
+            "logId": "L004",
+            "description": "inventory-service failed inventory reservation for ord-G101 because sku-4411 was out of stock."
+          },
+          {
+            "logId": "L005",
+            "description": "order-service received HTTP 500 from inventory-service for ord-G101."
+          },
+          {
+            "logId": "L006",
+            "description": "order-service received order ord-G202."
+          },
+          {
+            "logId": "L008",
+            "description": "payment-service reported card decline due to insufficient funds for ord-G202."
+          },
+          {
+            "logId": "L009",
+            "description": "order-service received HTTP 500 from payment-service for ord-G202."
+          }
+        ],
+        "affectedServices": [
+          "inventory-service",
+          "order-service",
+          "payment-service"
+        ],
+        "remediation": [
+          "Replenish inventory stock for item sku-4411.",
+          "Refactor payment-service and inventory-service to return 4xx business error status codes (e.g., 400 or 409) rather than 500 internal server errors when handling expected business rejections like insufficient funds or stock depletion."
+        ],
+        "uncertainties": [
+          "Assumed system clocks across order-service, payment-service, and inventory-service are synchronized.",
+          "Only two candidate request traces from the window were analyzed."
+        ]
+      }
+    },
+    {
+      "case": "H",
+      "source": "synthetic: the caller's error names inventory-service, but inventory answered quickly; order-service exhausted its own deadline waiting for a database connection",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "order-service"
+        ],
+        "keyLines": [
+          "db connection pool exhausted, waiting for a connection"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "order-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "promptTokens": 994,
+      "completionTokens": 1979,
+      "durationMs": 88864,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Order processing failed due to database connection pool exhaustion in order-service, which caused a 4.94-second delay before completing the inventory reservation. This delay caused the overall request context deadline of 5 seconds to be exceeded, despite inventory-service executing its task normally in 38 ms.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Database connection pool exhaustion in order-service",
+            "originatingService": "order-service",
+            "confidence": "HIGH",
+            "reasoning": "order-service stalled for 4942ms waiting for an available DB connection right after receiving the order. This consumed nearly the entire 5-second context timeout, causing the inventory reservation call to fail with context deadline exceeded even though inventory-service processed the request successfully.",
+            "evidenceIds": [
+              "L001",
+              "L002",
+              "L003",
+              "L004",
+              "L005",
+              "L006"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L001",
+            "description": "order-service receives order ord-H777."
+          },
+          {
+            "logId": "L002",
+            "description": "order-service DB connection pool is exhausted (10 of 10 connections in use)."
+          },
+          {
+            "logId": "L003",
+            "description": "order-service acquires a DB connection after waiting 4942ms."
+          },
+          {
+            "logId": "L004",
+            "description": "inventory-service receives inventory reservation request."
+          },
+          {
+            "logId": "L005",
+            "description": "inventory-service completes inventory reservation in 38ms."
+          },
+          {
+            "logId": "L006",
+            "description": "order-service fails the request due to context deadline exceeded."
+          }
+        ],
+        "affectedServices": [
+          "order-service",
+          "inventory-service"
+        ],
+        "remediation": [
+          "Increase database connection pool size for order-service or implement connection auto-scaling.",
+          "Investigate long-running database queries or connection leaks holding connections in order-service.",
+          "Review client-side RPC timeout configurations to handle connection wait times gracefully."
+        ],
+        "uncertainties": [
+          "Only one trace (req-ord-H777) was provided in the log sample.",
+          "Clock synchronization across order-service and inventory-service instances is assumed."
+        ]
+      }
+    },
+    {
+      "case": "I",
+      "source": "synthetic: healthy traffic only",
+      "expected": {
+        "verdict": "NO_FAILURE_DETECTED",
+        "origins": [],
+        "keyLines": []
+      },
+      "pass": false,
+      "checks": {
+        "valid": true,
+        "verdict": false,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "INSUFFICIENT_EVIDENCE",
+      "attempts": 1,
+      "promptTokens": 662,
+      "completionTokens": 1044,
+      "durationMs": 47471,
+      "report": {
+        "verdict": "INSUFFICIENT_EVIDENCE",
+        "summary": "No log lines were captured or provided for the specified window across order-service, payment-service, or inventory-service. Consequently, there is insufficient evidence to determine if a failure occurred or to identify a root cause.",
+        "hypotheses": [],
+        "timeline": [],
+        "affectedServices": [
+          "order-service",
+          "payment-service",
+          "inventory-service"
+        ],
+        "remediation": [
+          "Inspect log aggregation pipelines to ensure logs from order-service, payment-service, and inventory-service are being properly ingested.",
+          "Check APM metrics, HTTP status code distributions, and request volume for order-service during the incident window."
+        ],
+        "uncertainties": [
+          "No log lines were collected or available in the evidence.",
+          "No request IDs were identified from error logs to trace cross-service calls."
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "cases": 9,
+    "passed": 8,
+    "firstTryValid": 9,
+    "errors": 0,
+    "requests": 9,
+    "promptTokens": 10083,
+    "completionTokens": 15218,
+    "totalMs": 476229
+  }
+}

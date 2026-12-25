@@ -1,0 +1,14 @@
+{
+  "id": "A",
+  "title": "Checkout requests time out",
+  "description": "Customers report checkout hangs for several seconds and then fails.",
+  "source": "real: demo scenario A captured from Loki on 2026-12-25, some fields trimmed",
+  "services": ["order-service", "payment-service", "inventory-service"],
+  "logs": [
+    {"us": 0, "service": "order-service", "line": {"level": "INFO", "msg": "received order", "request_id": "req-scenario-ord-A001-125759", "order_id": "ord-A001"}},
+    {"us": 1800, "service": "payment-service", "line": {"level": "INFO", "msg": "processing payment", "request_id": "req-scenario-ord-A001-125759", "order_id": "ord-A001"}},
+    {"us": 1900, "service": "payment-service", "line": {"level": "WARN", "msg": "timeout mode active, sleeping", "request_id": "req-scenario-ord-A001-125759", "order_id": "ord-A001"}},
+    {"us": 5005000, "service": "order-service", "line": {"level": "ERROR", "msg": "payment failed", "request_id": "req-scenario-ord-A001-125759", "order_id": "ord-A001", "error": "payment-service unreachable: Post \"http://payment-service:8082/payment\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)"}}
+  ],
+  "expect": {"verdict": "ROOT_CAUSE_IDENTIFIED", "origins": ["payment-service"], "keyLines": ["timeout mode active, sleeping"]}
+}

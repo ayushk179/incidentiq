@@ -49,7 +49,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 - [x] Real provider (Gemini or OpenAI) with structured output — Gemini via stdlib HTTP, responseSchema, retries, permanent errors, process-wide rate limit; live-tested on scenario B
 - [x] Output validator + one repair attempt (all problems at once; attempts and first problems in log_coverage)
 - [x] Reports persisted with token usage (prompt + completion incl. thinking, summed across a repair)
-- [ ] Scenario evaluation harness (A–E)
+- [x] Scenario evaluation harness (A–E + synthetic F–I; `go run ./cmd/eval`; results and prompt transcripts in eval/results/)
 
 ## Phase 5 — Testing and deployment
 - [ ] Failure tests (timeouts, Loki down, rate limits, malformed output, restart)
@@ -98,6 +98,9 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-25 | Permanent errors via a Permanent() bool method found with errors.As; worker fails them at once | Bad key, unknown model, daily quota or blocked content cannot succeed by retrying; no import between worker and providers | wrapper type in worker; retry everything |
 | 2026-12-25 | Process-wide limiter (LLM_RPM, default 5) spacing calls evenly; 429 per-minute waits Google's retryDelay up to 30s | Free tier is 5 RPM / 20 RPD; a burst should queue, not burn quota on 429s | x/time/rate (not approved); no limiter |
 | 2026-12-25 | Completion tokens = answer + thinking tokens | Thinking is billed as output; cost estimates must include it | answer tokens only |
+| 2026-12-25 | Eval harness runs the real pipeline on case files with a fake Loki; deterministic scoring (verdict, origin, key line cited), no LLM judge | Measures the whole system, not just the model; reproducible and free to re-score | LLM-as-judge; unit tests on the provider only |
+| 2026-12-25 | Prompt states per-service error-line counts, including zeros | Eval case I: with zero lines, the model could not tell "searched, nothing wrong" from "collected nothing" | leave empty evidence unexplained |
+| 2026-12-25 | Keep gemini-3.6-flash as default after one eval run each | Both models answered every case they completed correctly; Hydrogen timed out on B and needed 6 retries in 15 requests; one run is too small to call quality | switch to gemini-4-hydrogen |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |
@@ -107,4 +110,6 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 ## Benchmarks (real measurements only)
 | Date | Test | Conditions | Result |
 |---|---|---|---|
-| | | | |
+| 2026-12-25 | Eval, mock heuristic-v1 | 9 cases (A–E real, F–I synthetic), fake Loki, real pipeline | 8/9 pass; fails H (blames the service named in the caller's error) |
+| 2026-12-25 | Eval, gemini-3.6-flash, free tier | Same 9 cases, 1 run, RPM 5 | 8/9 first run (I: INSUFFICIENT_EVIDENCE when given zero lines); after adding per-service error counts to the prompt, I re-run alone: pass. A–H not re-run after that change. All 9 valid on the first try; 24–127 s per case; 10,083/15,218 tokens in/out for the first 9 |
+| 2026-12-25 | Eval, gemini-4-hydrogen, free tier | Same 9 cases incl. the prompt fix, 1 run, RPM 5 | 8/9; B failed: 3 HTTP requests ≈ 60 s each (consistent with per-request timeouts), hit the 3-min case limit. 15 HTTP requests for 9 calls (6 retries, reasons not recorded). All 8 answered cases correct and valid first try; 11–87 s per case; 14,641/11,004 tokens in/out (excl. B) |

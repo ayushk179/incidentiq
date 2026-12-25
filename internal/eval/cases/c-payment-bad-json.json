@@ -1,0 +1,14 @@
+{
+  "id": "C",
+  "title": "Payment step errors",
+  "description": "Checkout fails at the payment step for some orders.",
+  "source": "real: demo scenario C captured from Loki on 2026-12-25",
+  "services": ["order-service", "payment-service", "inventory-service"],
+  "logs": [
+    {"us": 0, "service": "order-service", "line": {"level": "INFO", "msg": "received order", "request_id": "req-scenario-ord-C001-124841", "order_id": "ord-C001", "amount": 199, "item": "device"}},
+    {"us": 1675, "service": "payment-service", "line": {"level": "INFO", "msg": "processing payment", "request_id": "req-scenario-ord-C001-124841", "order_id": "ord-C001", "amount": 199}},
+    {"us": 1762, "service": "payment-service", "line": {"level": "WARN", "msg": "returning malformed response body", "request_id": "req-scenario-ord-C001-124841", "order_id": "ord-C001"}},
+    {"us": 2200, "service": "order-service", "line": {"level": "ERROR", "msg": "payment failed", "request_id": "req-scenario-ord-C001-124841", "order_id": "ord-C001", "error": "payment-service bad response body: invalid character 'o' in literal null (expecting 'u')"}}
+  ],
+  "expect": {"verdict": "ROOT_CAUSE_IDENTIFIED", "origins": ["payment-service"], "keyLines": ["returning malformed response body"]}
+}

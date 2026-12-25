@@ -1,0 +1,634 @@
+{
+  "id": "F",
+  "title": "Some checkouts failing",
+  "description": "A few customers cannot pay; the error dashboard is noisy.",
+  "source": "synthetic: 30 unrelated client decode errors plus one payment gateway failure",
+  "services": [
+    "order-service",
+    "payment-service",
+    "inventory-service"
+  ],
+  "logs": [
+    {
+      "us": 0,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-01"
+      }
+    },
+    {
+      "us": 300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-01",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 200000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-02"
+      }
+    },
+    {
+      "us": 200300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-02",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 400000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-03"
+      }
+    },
+    {
+      "us": 400300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-03",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 600000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-04"
+      }
+    },
+    {
+      "us": 600300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-04",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 800000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-05"
+      }
+    },
+    {
+      "us": 800300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-05",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 1000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-06"
+      }
+    },
+    {
+      "us": 1000300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-06",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 1200000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-07"
+      }
+    },
+    {
+      "us": 1200300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-07",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 1400000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-08"
+      }
+    },
+    {
+      "us": 1400300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-08",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 1600000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-09"
+      }
+    },
+    {
+      "us": 1600300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-09",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 1800000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-10"
+      }
+    },
+    {
+      "us": 1800300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-10",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 2000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-11"
+      }
+    },
+    {
+      "us": 2000300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-11",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 2200000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-12"
+      }
+    },
+    {
+      "us": 2200300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-12",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 2400000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-13"
+      }
+    },
+    {
+      "us": 2400300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-13",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 2600000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-14"
+      }
+    },
+    {
+      "us": 2600300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-14",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 2800000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-15"
+      }
+    },
+    {
+      "us": 2800300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-15",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 3000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-16"
+      }
+    },
+    {
+      "us": 3000300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-16",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 3200000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-17"
+      }
+    },
+    {
+      "us": 3200300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-17",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 3400000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-18"
+      }
+    },
+    {
+      "us": 3400300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-18",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 3600000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-19"
+      }
+    },
+    {
+      "us": 3600300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-19",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 3800000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-20"
+      }
+    },
+    {
+      "us": 3800300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-20",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 4000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-21"
+      }
+    },
+    {
+      "us": 4000300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-21",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 4200000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-22"
+      }
+    },
+    {
+      "us": 4200300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-22",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 4400000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-23"
+      }
+    },
+    {
+      "us": 4400300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-23",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 4600000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-24"
+      }
+    },
+    {
+      "us": 4600300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-24",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 4800000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-25"
+      }
+    },
+    {
+      "us": 4800300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-25",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 5000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-26"
+      }
+    },
+    {
+      "us": 5000300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-26",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 5200000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-27"
+      }
+    },
+    {
+      "us": 5200300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-27",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 5400000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-28"
+      }
+    },
+    {
+      "us": 5400300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-28",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 5600000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-29"
+      }
+    },
+    {
+      "us": 5600300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-29",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 5800000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-client-30"
+      }
+    },
+    {
+      "us": 5800300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "decode order request",
+        "request_id": "req-client-30",
+        "error": "invalid character '}' looking for beginning of object key string"
+      }
+    },
+    {
+      "us": 3100000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-checkout-7f3a",
+        "order_id": "ord-F001"
+      }
+    },
+    {
+      "us": 3101200,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "processing payment",
+        "request_id": "req-checkout-7f3a",
+        "order_id": "ord-F001"
+      }
+    },
+    {
+      "us": 5101500,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "bank gateway call failed",
+        "request_id": "req-checkout-7f3a",
+        "order_id": "ord-F001",
+        "error": "Post \"https://gateway.bank.example/charge\": context deadline exceeded"
+      }
+    },
+    {
+      "us": 5102100,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-checkout-7f3a",
+        "order_id": "ord-F001",
+        "error": "payment-service returned 502"
+      }
+    }
+  ],
+  "expect": {
+    "verdict": "ROOT_CAUSE_IDENTIFIED",
+    "origins": [
+      "payment-service"
+    ],
+    "keyLines": [
+      "bank gateway call failed"
+    ]
+  }
+}

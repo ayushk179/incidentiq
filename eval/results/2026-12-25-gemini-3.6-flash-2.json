@@ -1,0 +1,56 @@
+{
+  "date": "2026-12-25T15:23:12Z",
+  "model": "gemini-3.6-flash",
+  "provider": "gemini",
+  "results": [
+    {
+      "case": "I",
+      "source": "synthetic: healthy traffic only",
+      "expected": {
+        "verdict": "NO_FAILURE_DETECTED",
+        "origins": [],
+        "keyLines": []
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "NO_FAILURE_DETECTED",
+      "attempts": 1,
+      "httpRequests": 1,
+      "promptTokens": 695,
+      "completionTokens": 557,
+      "durationMs": 33534,
+      "report": {
+        "verdict": "NO_FAILURE_DETECTED",
+        "summary": "No error-level logs were detected across order-service, payment-service, or inventory-service within the specified time window. Based on the collected log evidence, there is no indication of a backend system failure.",
+        "hypotheses": [],
+        "timeline": [],
+        "affectedServices": [],
+        "remediation": [
+          "Verify client-side or frontend error logs to check if the issue is occurring before requests reach the backend services.",
+          "Check telemetry and monitoring dashboards for unexpected latency spikes or non-error status codes (e.g., 4xx HTTP responses).",
+          "Ensure log collection pipelines are functioning correctly and not dropping error logs."
+        ],
+        "uncertainties": [
+          "No log evidence was captured during the defined window.",
+          "Potential frontend, network, or third-party issues outside the backend services are not visible in these logs."
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "cases": 1,
+    "passed": 1,
+    "firstTryValid": 1,
+    "errors": 0,
+    "requests": 1,
+    "httpRequests": 1,
+    "promptTokens": 695,
+    "completionTokens": 557,
+    "totalMs": 33534
+  }
+}

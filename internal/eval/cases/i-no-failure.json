@@ -1,0 +1,126 @@
+{
+  "id": "I",
+  "title": "Possible checkout problem",
+  "description": "A customer thinks checkout might be broken.",
+  "source": "synthetic: healthy traffic only",
+  "services": [
+    "order-service",
+    "payment-service",
+    "inventory-service"
+  ],
+  "logs": [
+    {
+      "us": 0,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-ok-1"
+      }
+    },
+    {
+      "us": 800,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "payment completed",
+        "request_id": "req-ok-1"
+      }
+    },
+    {
+      "us": 1500,
+      "service": "inventory-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory reserved",
+        "request_id": "req-ok-1"
+      }
+    },
+    {
+      "us": 2000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "order completed",
+        "request_id": "req-ok-1"
+      }
+    },
+    {
+      "us": 1000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-ok-2"
+      }
+    },
+    {
+      "us": 1000800,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "payment completed",
+        "request_id": "req-ok-2"
+      }
+    },
+    {
+      "us": 1001500,
+      "service": "inventory-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory reserved",
+        "request_id": "req-ok-2"
+      }
+    },
+    {
+      "us": 1002000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "order completed",
+        "request_id": "req-ok-2"
+      }
+    },
+    {
+      "us": 2000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-ok-3"
+      }
+    },
+    {
+      "us": 2000800,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "payment completed",
+        "request_id": "req-ok-3"
+      }
+    },
+    {
+      "us": 2001500,
+      "service": "inventory-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory reserved",
+        "request_id": "req-ok-3"
+      }
+    },
+    {
+      "us": 2002000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "order completed",
+        "request_id": "req-ok-3"
+      }
+    }
+  ],
+  "expect": {
+    "verdict": "NO_FAILURE_DETECTED",
+    "origins": [],
+    "keyLines": []
+  }
+}

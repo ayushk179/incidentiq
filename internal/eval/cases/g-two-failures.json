@@ -1,0 +1,118 @@
+{
+  "id": "G",
+  "title": "Multiple order failures",
+  "description": "Several different order failures were reported in the same few minutes.",
+  "source": "synthetic: an inventory out-of-stock and an unrelated payment decline",
+  "services": [
+    "order-service",
+    "payment-service",
+    "inventory-service"
+  ],
+  "logs": [
+    {
+      "us": 0,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-ord-G101",
+        "order_id": "ord-G101"
+      }
+    },
+    {
+      "us": 900,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "processing payment",
+        "request_id": "req-ord-G101",
+        "order_id": "ord-G101"
+      }
+    },
+    {
+      "us": 1500,
+      "service": "inventory-service",
+      "line": {
+        "level": "INFO",
+        "msg": "reserving inventory",
+        "request_id": "req-ord-G101",
+        "order_id": "ord-G101"
+      }
+    },
+    {
+      "us": 1700,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory unavailable",
+        "request_id": "req-ord-G101",
+        "order_id": "ord-G101",
+        "reason": "item sku-4411 out of stock"
+      }
+    },
+    {
+      "us": 2100,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory reservation failed",
+        "request_id": "req-ord-G101",
+        "order_id": "ord-G101",
+        "error": "inventory-service returned 500"
+      }
+    },
+    {
+      "us": 40000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-ord-G202",
+        "order_id": "ord-G202"
+      }
+    },
+    {
+      "us": 40000800,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "processing payment",
+        "request_id": "req-ord-G202",
+        "order_id": "ord-G202"
+      }
+    },
+    {
+      "us": 40000900,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment declined",
+        "request_id": "req-ord-G202",
+        "order_id": "ord-G202",
+        "reason": "card issuer declined: insufficient funds"
+      }
+    },
+    {
+      "us": 40001300,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-ord-G202",
+        "order_id": "ord-G202",
+        "error": "payment-service returned 500"
+      }
+    }
+  ],
+  "expect": {
+    "verdict": "ROOT_CAUSE_IDENTIFIED",
+    "origins": [
+      "inventory-service",
+      "payment-service"
+    ],
+    "keyLines": [
+      "inventory unavailable",
+      "payment declined"
+    ]
+  }
+}
