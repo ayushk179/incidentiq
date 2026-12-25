@@ -80,6 +80,8 @@ var scenarios = map[string]scenario{
 
 var discardLogger = slog.New(slog.DiscardHandler)
 
+func newBuilder(cfg ContextConfig) *ContextBuilder { return NewContextBuilder(cfg, demoGraph) }
+
 // evidenceFor turns a scenario into what Fetch would have returned.
 func evidenceFor(sc scenario) *Evidence {
 	ev := &Evidence{ErrorLines: map[string][]loki.Entry{}}
@@ -105,19 +107,15 @@ func evidenceFor(sc scenario) *Evidence {
 // analyze runs the real correlator, numbering and mock provider.
 func analyze(t *testing.T, ev *Evidence) (model.ReportDocument, []Line) {
 	t.Helper()
-	c := newCorrelator().Correlate(ev)
-	lines := AssignLineIDs(c)
-	an, err := NewMockProvider(demoGraph).Analyze(context.Background(), AnalysisInput{
-		Incident:    &model.Incident{Services: services},
-		Correlation: c, Lines: lines, Coverage: ev.Coverage,
-	})
+	in := newBuilder(ContextConfig{}).Build(&model.Incident{Services: services}, newCorrelator().Correlate(ev), ev.Coverage)
+	an, err := NewMockProvider(demoGraph).Analyze(context.Background(), in)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if an.PromptTokens != nil || an.CompletionTokens != nil {
 		t.Error("mock must report no token usage")
 	}
-	return an.Report, lines
+	return an.Report, in.Lines
 }
 
 // lineByID finds a cited line, failing the test if the ID was never supplied:
@@ -303,7 +301,7 @@ func TestProcessorBuildsReport(t *testing.T) {
 	t.Parallel()
 	p := NewProcessor(
 		NewFetcher(&fakeQuerier{logs: scenarioB()}, FetchConfig{}),
-		newCorrelator(), NewMockProvider(demoGraph), discardLogger,
+		newCorrelator(), newBuilder(ContextConfig{}), NewMockProvider(demoGraph), discardLogger,
 	)
 	rep, err := p.Process(context.Background(), &model.Incident{Services: services, WindowStart: t0, WindowEnd: t0.Add(time.Hour)})
 	if err != nil {
@@ -317,7 +315,7 @@ func TestProcessorBuildsReport(t *testing.T) {
 	if err := json.Unmarshal(rep.Report, &doc); err != nil || doc.Hypotheses[0].OriginatingService != "inventory-service" {
 		t.Errorf("report JSON: %v %s", err, rep.Report)
 	}
-	for _, key := range []string{`"errorFetches"`, `"traceFetches"`, `"discovery"`, `"correlation":{"linesIn"`, `"lines":`} {
+	for _, key := range []string{`"errorFetches"`, `"traceFetches"`, `"discovery"`, `"correlation":{"linesIn"`, `"context":{"lines"`} {
 		if !strings.Contains(string(rep.LogCoverage), key) {
 			t.Errorf("log_coverage lacks %s: %s", key, rep.LogCoverage)
 		}
@@ -327,7 +325,7 @@ func TestProcessorBuildsReport(t *testing.T) {
 func TestProcessorPassesFetchFailureUp(t *testing.T) {
 	t.Parallel()
 	q := &fakeQuerier{logs: scenarioB(), fail: func(loki.Query) error { return errors.New("loki down") }}
-	p := NewProcessor(NewFetcher(q, FetchConfig{}), newCorrelator(), NewMockProvider(demoGraph), discardLogger)
+	p := NewProcessor(NewFetcher(q, FetchConfig{}), newCorrelator(), newBuilder(ContextConfig{}), NewMockProvider(demoGraph), discardLogger)
 	_, err := p.Process(context.Background(), &model.Incident{Services: services, WindowStart: t0, WindowEnd: t0.Add(time.Hour)})
 	if !errors.Is(err, ErrNoLogs) {
 		t.Errorf("err = %v, want ErrNoLogs (so the worker retries)", err)

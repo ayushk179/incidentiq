@@ -99,7 +99,8 @@ func run(ctx context.Context) error {
 		),
 	}
 
-	// Investigation pipeline: Loki client -> fetcher -> correlator -> provider.
+	// Investigation pipeline: Loki client -> fetcher -> correlator ->
+	// context builder (redaction, budget, prompt) -> provider.
 	lokiClient := loki.New(loki.Config{
 		BaseURL:    cfg.LokiURL,
 		Timeout:    cfg.LokiTimeout,
@@ -114,6 +115,10 @@ func run(ctx context.Context) error {
 			TopN:        cfg.DiscoveryTopN,
 		}),
 		investigation.NewCorrelator(callGraph, investigation.DefaultSkewTolerance),
+		investigation.NewContextBuilder(investigation.ContextConfig{
+			MaxEvidenceChars: cfg.LLMMaxEvidenceChars,
+			MaxLineChars:     cfg.LLMMaxLineChars,
+		}, callGraph),
 		investigation.NewMockProvider(callGraph), // config.Load accepts only "mock" for now
 		logger,
 	)

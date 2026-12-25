@@ -17,12 +17,15 @@ type Provider interface {
 	Analyze(ctx context.Context, in AnalysisInput) (*Analysis, error)
 }
 
-// AnalysisInput is everything a provider may look at.
+// AnalysisInput is everything a provider may look at, built by the
+// ContextBuilder. Correlation and Lines are already redacted.
 type AnalysisInput struct {
 	Incident    *model.Incident
 	Correlation Correlation
-	Lines       []Line   // the only lines a report may cite, by ID
+	Lines       []Line   // the lines sent, i.e. the only lines a report may cite
 	Coverage    Coverage // what was (not) fetched, for uncertainties
+	Context     ContextStats
+	Prompt      Prompt // rendered text for LLM providers; the mock ignores it
 }
 
 // Analysis is a provider's answer.

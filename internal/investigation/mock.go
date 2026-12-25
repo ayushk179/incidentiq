@@ -53,6 +53,8 @@ func (m *MockProvider) Analyze(_ context.Context, in AnalysisInput) (*Analysis, 
 	for _, l := range in.Lines {
 		ids[l.Event.key()] = l.ID
 	}
+	// "" for a line the context builder left out to fit the budget: such
+	// a line was never sent, so it must not be cited.
 	idOf := func(e Event) string { return ids[e.key()] }
 
 	doc := model.NewReportDocument()
@@ -95,7 +97,7 @@ func (m *MockProvider) Analyze(_ context.Context, in AnalysisInput) (*Analysis, 
 	if len(suspects) > 0 {
 		// Narrate the top hypothesis' request: its warnings and errors.
 		for _, e := range suspects[0].request.Events {
-			if e.Level == loki.LevelError || e.Level == "WARN" {
+			if (e.Level == loki.LevelError || e.Level == "WARN") && idOf(e) != "" {
 				doc.Timeline = append(doc.Timeline, model.TimelineItem{
 					LogID: idOf(e), Description: e.Service + ": " + describe(e),
 				})
@@ -159,7 +161,10 @@ func (m *MockProvider) namedCallee(fe FirstError) string {
 }
 
 func (s suspect) evidence(idOf func(Event) string) []string {
-	ids := []string{idOf(s.first.Event)}
+	var ids []string
+	if id := idOf(s.first.Event); id != "" {
+		ids = append(ids, id)
+	}
 	// The origin's own warnings and errors first; else its last line.
 	var picked []Event
 	for _, e := range s.own {
@@ -171,7 +176,7 @@ func (s suspect) evidence(idOf func(Event) string) []string {
 		picked = s.own[len(s.own)-1:]
 	}
 	for _, e := range picked[:min(len(picked), maxOriginEvidence)] {
-		if id := idOf(e); !slices.Contains(ids, id) {
+		if id := idOf(e); id != "" && !slices.Contains(ids, id) {
 			ids = append(ids, id)
 		}
 	}
@@ -248,8 +253,14 @@ func uncertainties(suspects []suspect, in AnalysisInput, idOf func(Event) string
 		}
 	}
 	if n := len(in.Correlation.OtherErrors); n > 0 {
-		out = append(out, fmt.Sprintf("%d error line(s) outside the investigated requests were present (first: %s).",
-			n, idOf(in.Correlation.OtherErrors[0])))
+		msg := fmt.Sprintf("%d error line(s) outside the investigated requests were present", n)
+		if id := idOf(in.Correlation.OtherErrors[0]); id != "" {
+			msg += " (first: " + id + ")"
+		}
+		out = append(out, msg+".")
+	}
+	if s := in.Context; s.Dropped > 0 {
+		out = append(out, fmt.Sprintf("%d of %d log lines were left out of the analysis to fit the size budget.", s.Dropped, s.Lines))
 	}
 	if d := in.Coverage.Discovery; d != nil && len(d.Candidates) > len(in.Correlation.Requests) {
 		out = append(out, fmt.Sprintf("Request IDs were discovered from error logs; %d of %d candidate requests were investigated.",

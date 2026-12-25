@@ -70,7 +70,8 @@ func TestLoadDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.LokiURL != "http://localhost:3100" || cfg.LokiMaxRetries != 3 || cfg.DiscoveryTopN != 3 ||
-		cfg.LLMProvider != "mock" || len(cfg.ServiceDependencies["order-service"]) != 2 {
+		cfg.LLMProvider != "mock" || len(cfg.ServiceDependencies["order-service"]) != 2 ||
+		cfg.LLMMaxEvidenceChars != 48000 || cfg.LLMMaxLineChars != 1000 {
 		t.Errorf("unexpected defaults: %+v", cfg)
 	}
 }

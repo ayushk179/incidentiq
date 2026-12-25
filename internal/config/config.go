@@ -41,6 +41,10 @@ type Config struct {
 	ServiceDependencies map[string][]string
 
 	LLMProvider string // only "mock" until Phase 4
+
+	// What one investigation may send to the provider (see ContextBuilder).
+	LLMMaxEvidenceChars int
+	LLMMaxLineChars     int
 }
 
 // Load reads configuration from the environment. It returns an error if any
@@ -83,6 +87,8 @@ func Load() (*Config, error) {
 		{"LOKI_MAX_LINES", "5000", 1, &cfg.LokiMaxLines},
 		{"FETCH_CONCURRENCY", "4", 1, &cfg.FetchConcurrency},
 		{"DISCOVERY_TOP_N", "3", 1, &cfg.DiscoveryTopN},
+		{"LLM_MAX_EVIDENCE_CHARS", "48000", 1000, &cfg.LLMMaxEvidenceChars},
+		{"LLM_MAX_LINE_CHARS", "1000", 100, &cfg.LLMMaxLineChars},
 	}
 	for _, n := range ints {
 		raw := getEnv(n.key, n.def)
@@ -203,6 +209,8 @@ func (c *Config) LogValue() slog.Value {
 		slog.Int("discovery_top_n", c.DiscoveryTopN),
 		slog.Any("service_dependencies", c.ServiceDependencies),
 		slog.String("llm_provider", c.LLMProvider),
+		slog.Int("llm_max_evidence_chars", c.LLMMaxEvidenceChars),
+		slog.Int("llm_max_line_chars", c.LLMMaxLineChars),
 	)
 }
 

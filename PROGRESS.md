@@ -44,8 +44,8 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 
 ## Phase 4 — AI integration
 - [ ] Provider interface finalized
-- [ ] Context builder with line IDs and size budget
-- [ ] Redaction
+- [x] Context builder with line IDs and size budget (priority-ordered, prompt rendering, injection-safe quoting)
+- [x] Redaction (secrets, credentials, JWTs, emails, Luhn-checked card numbers, sensitive field names)
 - [ ] Real provider (Gemini or OpenAI) with structured output
 - [ ] Output validator + one repair attempt
 - [ ] Reports persisted with token usage
@@ -85,6 +85,11 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-25 | Provider interface provisional; line IDs assigned before the provider, in request-rank order | Phase 4 finalizes it with context builder, redaction and validator; IDs make every claim checkable | provider numbers its own lines |
 | 2026-12-25 | Call graph from SERVICE_DEPENDENCIES, validated against ALLOWED_SERVICES at startup | A typo would silently disable the blame and near-tie rules | hard-coded graph; discover from traces |
 | 2026-12-25 | GET report returns latest run; 409 REPORT_NOT_READY carries current status | Clients can tell pending from failed without a second call | 404 until ready |
+| 2026-12-25 | First real provider: Gemini Flash on the free tier, behind our own validator; stdlib HTTP, no SDK | Free to start, structured output; the validator (not provider guarantees) makes reports trustworthy, so switching provider stays cheap | OpenAI, Groq, Claude Haiku, local Ollama |
+| 2026-12-25 | Context builder is the only path to a provider; it redacts, numbers, budgets and renders | Redaction cannot be skipped by a new provider; the mock sees exactly what an LLM would | redact inside each provider |
+| 2026-12-25 | Budget in characters (48k default), filled by priority: request errors/warnings, request INFO by rank, other errors; drops counted and told to the model | No tokenizer dependency; chars/4 ≈ tokens is a rule of thumb, tuned later by the eval harness | token counting via provider API |
+| 2026-12-25 | Log text rendered Go-quoted with < > escaped | A log line cannot fake a line ID or close the evidence block (prompt injection) | raw lines between delimiters |
+| 2026-12-25 | Card numbers redacted only when 13-19 digits, start 2-6, and pass Luhn | Keeps order IDs and nanosecond timestamps (start with 1) as evidence | redact every long digit run |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |
