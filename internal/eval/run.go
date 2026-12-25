@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -24,15 +25,18 @@ type Result struct {
 	Checks Checks `json:"checks"`
 	Error  string `json:"error,omitempty"`
 
-	Verdict          string   `json:"verdict,omitempty"`
-	Origins          []string `json:"origins,omitempty"`      // hypotheses in rank order
-	Confidences      []string `json:"confidences,omitempty"`  // same order
-	Attempts         int      `json:"attempts"`               // provider calls (2 = repaired)
-	HTTPRequests     int64    `json:"httpRequests,omitempty"` // incl. retries, if the provider counts them
-	WaitedMS         int64    `json:"waitedMs,omitempty"`     // rate limiter + retry backoff
-	PromptTokens     *int     `json:"promptTokens,omitempty"`
-	CompletionTokens *int     `json:"completionTokens,omitempty"`
-	DurationMS       int64    `json:"durationMs"`
+	Verdict      string   `json:"verdict,omitempty"`
+	Origins      []string `json:"origins,omitempty"`      // hypotheses in rank order
+	Confidences  []string `json:"confidences,omitempty"`  // same order
+	Attempts     int      `json:"attempts"`               // provider calls (2 = repaired)
+	HTTPRequests int64    `json:"httpRequests,omitempty"` // incl. retries (len(Calls))
+	WaitedMS     int64    `json:"waitedMs,omitempty"`     // rate limiter + retry backoff
+	// Calls: every request the provider made, retries included, with why
+	// each one ended (also for calls whose analysis failed).
+	Calls            []investigation.ProviderCall `json:"calls,omitempty"`
+	PromptTokens     *int                         `json:"promptTokens,omitempty"`
+	CompletionTokens *int                         `json:"completionTokens,omitempty"`
+	DurationMS       int64                        `json:"durationMs"`
 
 	Report json.RawMessage `json:"report,omitempty"` // the full report, for reading later
 
@@ -65,13 +69,7 @@ type Options struct {
 	Graph       investigation.CallGraph
 	Context     investigation.ContextConfig
 	Logger      *slog.Logger
-	CaseTimeout time.Duration // per case, like the worker's job timeout; default 3m
-}
-
-// counters is implemented by providers that count their HTTP requests and
-// waiting time (the Gemini client). Declared here, not imported.
-type counters interface {
-	Counters() (requests int64, waited time.Duration)
+	CaseTimeout time.Duration // per case, like the worker's job timeout; default 5m
 }
 
 // Run evaluates every case in order (one at a time: a quota-limited
@@ -103,24 +101,18 @@ func runCase(ctx context.Context, p investigation.Provider, c Case, opts Options
 		WindowStart: Base.Add(-time.Minute), WindowEnd: Base.Add(5 * time.Minute),
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, cmp.Or(opts.CaseTimeout, 3*time.Minute))
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(opts.CaseTimeout, 5*time.Minute))
 	defer cancel()
 
-	var reqBefore int64
-	var waitBefore time.Duration
-	cnt, hasCounters := p.(counters)
-	if hasCounters {
-		reqBefore, waitBefore = cnt.Counters()
-	}
 	start := time.Now()
 	rep, err := proc.Process(ctx, inc)
 	res.DurationMS = time.Since(start).Milliseconds()
 	res.Attempts, res.PromptTokens, res.CompletionTokens = rec.stats()
 	res.Exchanges = rec.exchanges()
-	if hasCounters {
-		reqAfter, waitAfter := cnt.Counters()
-		res.HTTPRequests = reqAfter - reqBefore
-		res.WaitedMS = (waitAfter - waitBefore).Milliseconds()
+	res.Calls = rec.providerCalls()
+	res.HTTPRequests = int64(len(res.Calls))
+	for _, c := range res.Calls {
+		res.WaitedMS += c.WaitMS
 	}
 	if err != nil {
 		res.Error = err.Error()
@@ -185,6 +177,7 @@ type recorder struct {
 	last             []investigation.Line
 	prompt, complete *int
 	log              []Exchange
+	callLog          []investigation.ProviderCall
 }
 
 func (r *recorder) Analyze(ctx context.Context, in investigation.AnalysisInput) (*investigation.Analysis, error) {
@@ -204,13 +197,24 @@ func (r *recorder) Analyze(ctx context.Context, in investigation.AnalysisInput) 
 	defer r.mu.Unlock()
 	if err != nil {
 		ex.Error = err.Error()
+		var ce *investigation.CallsError
+		if errors.As(err, &ce) {
+			r.callLog = append(r.callLog, ce.Calls...)
+		}
 	} else {
 		ex.Output = an.Output
 		r.prompt = add(r.prompt, an.PromptTokens)
 		r.complete = add(r.complete, an.CompletionTokens)
+		r.callLog = append(r.callLog, an.Calls...)
 	}
 	r.log = append(r.log, ex)
 	return an, err
+}
+
+func (r *recorder) providerCalls() []investigation.ProviderCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.callLog)
 }
 
 func (r *recorder) exchanges() []Exchange {

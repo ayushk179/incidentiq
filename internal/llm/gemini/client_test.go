@@ -168,40 +168,59 @@ func TestAnalyzeErrors(t *testing.T) {
 		permanent bool            // as the worker will see it
 		waits     []time.Duration // nil: don't check
 		errText   string
+		outcomes  string // recorded ProviderCall outcomes, comma-separated
 	}{
 		{name: "bad request", responses: []fakeResponse{{400, errBody(400, "INVALID_ARGUMENT", "schema rejected")}},
-			requests: 1, permanent: true, errText: "HTTP 400 INVALID_ARGUMENT: schema rejected"},
+			requests: 1, permanent: true, errText: "HTTP 400 INVALID_ARGUMENT: schema rejected", outcomes: "http_400"},
 		{name: "bad key", responses: []fakeResponse{{403, errBody(403, "PERMISSION_DENIED", "API key not valid")}},
 			requests: 1, permanent: true},
 		{name: "unknown model", responses: []fakeResponse{{404, errBody(404, "NOT_FOUND", "model not found")}},
 			requests: 1, permanent: true},
 		{name: "daily quota", responses: []fakeResponse{{429, errBody(429, "RESOURCE_EXHAUSTED", "quota", perDay, retryInfo2s)}},
-			requests: 1, permanent: true, errText: "daily quota exhausted"},
+			requests: 1, permanent: true, errText: "daily quota exhausted", outcomes: "quota_day"},
 		{name: "per-minute quota waits the server's delay", responses: []fakeResponse{
 			{429, errBody(429, "RESOURCE_EXHAUSTED", "quota", perMinute, retryInfo2s)}, {200, okBody(`{}`)}},
-			ok: true, requests: 2, waits: []time.Duration{2 * time.Second}},
+			ok: true, requests: 2, waits: []time.Duration{2 * time.Second}, outcomes: "rate_limited,ok"},
 		{name: "server asks to wait too long", responses: []fakeResponse{{429, errBody(429, "RESOURCE_EXHAUSTED", "quota", perMinute, retryInfo120s)}},
 			requests: 1, permanent: false, waits: []time.Duration{}},
 		{name: "server errors exhaust retries", responses: []fakeResponse{{503, errBody(503, "UNAVAILABLE", "overloaded")}},
-			requests: 3, permanent: false, errText: "giving up after 3 requests"},
-		{name: "server error then success", responses: []fakeResponse{{500, "oops"}, {200, okBody(`{}`)}}, ok: true, requests: 2},
+			requests: 3, permanent: false, errText: "giving up after 3 requests", outcomes: "http_503,http_503,http_503"},
+		{name: "server error then success", responses: []fakeResponse{{500, "oops"}, {200, okBody(`{}`)}}, ok: true, requests: 2, outcomes: "http_500,ok"},
 		{name: "prompt blocked", responses: []fakeResponse{{200, `{"promptFeedback":{"blockReason":"SAFETY"}}`}},
-			requests: 1, permanent: true, errText: "blocked by content filter: SAFETY"},
+			requests: 1, permanent: true, errText: "blocked by content filter: SAFETY", outcomes: "blocked"},
 		{name: "answer blocked", responses: []fakeResponse{{200, `{"candidates":[{"finishReason":"PROHIBITED_CONTENT"}]}`}},
 			requests: 1, permanent: true},
-		{name: "no candidates", responses: []fakeResponse{{200, `{"candidates":[]}`}}, requests: 1, errText: "no candidates"},
+		{name: "no candidates", responses: []fakeResponse{{200, `{"candidates":[]}`}}, requests: 1, errText: "no candidates", outcomes: "bad_response"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			c, fake, waits := newTestClient(t, tt.responses...)
-			_, err := c.Analyze(context.Background(), input())
+			an, err := c.Analyze(context.Background(), input())
 
 			if got := fake.count(); got != tt.requests {
 				t.Errorf("requests = %d, want %d", got, tt.requests)
 			}
-			if n, _ := c.Counters(); n != int64(tt.requests) {
-				t.Errorf("Counters() requests = %d, want %d", n, tt.requests)
+			// Every request is recorded, on success and on failure.
+			var calls []investigation.ProviderCall
+			var ce *investigation.CallsError
+			switch {
+			case err == nil:
+				calls = an.Calls
+			case errors.As(err, &ce):
+				calls = ce.Calls
+			}
+			if len(calls) != tt.requests {
+				t.Errorf("recorded %d calls, want %d", len(calls), tt.requests)
+			}
+			if tt.outcomes != "" {
+				var got []string
+				for _, c := range calls {
+					got = append(got, c.Outcome)
+				}
+				if strings.Join(got, ",") != tt.outcomes {
+					t.Errorf("outcomes = %v, want %s", got, tt.outcomes)
+				}
 			}
 			if tt.waits != nil && fmt.Sprint(*waits) != fmt.Sprint(tt.waits) {
 				t.Errorf("waits = %v, want %v", *waits, tt.waits)
@@ -225,6 +244,45 @@ func TestAnalyzeErrors(t *testing.T) {
 				t.Errorf("error leaks the API key: %v", err)
 			}
 		})
+	}
+}
+
+// A request that outlives LLM_TIMEOUT is a "timeout"; one cut short by the
+// caller's deadline (the job) is "cancelled". The difference tells whether
+// to raise LLM_TIMEOUT or the job timeout.
+func TestAnalyzeRecordsTimeouts(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The server notices a client disconnect (and cancels r.Context())
+		// only after the body is read, so drain it first.
+		_, _ = io.Copy(io.Discard, r.Body)
+		select { // never answers
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(Config{BaseURL: srv.URL, APIKey: "test-key", Timeout: 20 * time.Millisecond, MaxRetries: 1}, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.sleep = func(context.Context, time.Duration) bool { return true }
+
+	_, err = c.Analyze(context.Background(), input())
+	var ce *investigation.CallsError
+	if !errors.As(err, &ce) || len(ce.Calls) != 2 || ce.Calls[0].Outcome != "timeout" || ce.Calls[1].Outcome != "timeout" {
+		t.Fatalf("err = %v, want two recorded timeouts", err)
+	}
+	if !strings.Contains(err.Error(), "2 requests: timeout") {
+		t.Errorf("error message lacks the call summary: %v", err)
+	}
+
+	c.cfg.Timeout = time.Minute
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_, err = c.Analyze(ctx, input())
+	if !errors.As(err, &ce) || len(ce.Calls) != 1 || ce.Calls[0].Outcome != "cancelled" {
+		t.Fatalf("err = %v, want one cancelled call", err)
 	}
 }
 

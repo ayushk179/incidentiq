@@ -117,7 +117,7 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.LokiURL != "http://localhost:3100" || cfg.LokiMaxRetries != 3 || cfg.DiscoveryTopN != 3 ||
 		cfg.LLMProvider != "mock" || len(cfg.ServiceDependencies["order-service"]) != 2 ||
 		cfg.LLMMaxEvidenceChars != 48000 || cfg.LLMMaxLineChars != 1000 ||
-		cfg.LLMModel != "gemini-3.6-flash" || cfg.LLMRPM != 5 || cfg.LLMTimeout != time.Minute {
+		cfg.LLMModel != "gemini-3.6-flash" || cfg.LLMRPM != 5 || cfg.LLMTimeout != 2*time.Minute || cfg.WorkerJobTimeout != 5*time.Minute {
 		t.Errorf("unexpected defaults: %+v", cfg)
 	}
 }

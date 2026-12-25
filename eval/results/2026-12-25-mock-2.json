@@ -1,0 +1,602 @@
+{
+  "date": "2026-12-25T19:59:48Z",
+  "model": "heuristic-v1",
+  "provider": "mock",
+  "results": [
+    {
+      "case": "A",
+      "source": "real: demo scenario A captured from Loki on 2026-12-25, some fields trimmed",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "timeout mode active, sleeping"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service"
+      ],
+      "confidences": [
+        "MEDIUM"
+      ],
+      "attempts": 1,
+      "durationMs": 1,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Most likely root cause: payment-service did not respond in time (confidence MEDIUM), first seen in request req-scenario-ord-A001-125759 at 2026-12-25T12:00:05Z.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "payment-service did not respond in time",
+            "originatingService": "payment-service",
+            "confidence": "MEDIUM",
+            "reasoning": "The first error of request req-scenario-ord-A001-125759 is in order-service (L004: \"payment failed: payment-service unreachable: Post \\\"http://payment-service:8082/payment\\\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)\"). Its error names payment-service, a service order-service calls. payment-service logged no error for this request, but its lines show it was involved.",
+            "evidenceIds": [
+              "L004",
+              "L003"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L003",
+            "description": "payment-service: timeout mode active, sleeping"
+          },
+          {
+            "logId": "L004",
+            "description": "order-service: payment failed: payment-service unreachable: Post \"http://payment-service:8082/payment\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)"
+          }
+        ],
+        "affectedServices": [
+          "order-service",
+          "payment-service"
+        ],
+        "remediation": [
+          "Check payment-service latency, saturation and dependencies at the time of the incident.",
+          "Review order-service's timeout and retry policy for calls to payment-service."
+        ],
+        "uncertainties": [
+          "payment-service logged no error for request req-scenario-ord-A001-125759; it is implicated by order-service's error message.",
+          "Cross-service ordering assumes synchronized clocks."
+        ]
+      }
+    },
+    {
+      "case": "B",
+      "source": "real: demo scenario B captured from Loki on 2026-12-25, some fields trimmed",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "inventory-service"
+        ],
+        "keyLines": [
+          "inventory unavailable"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "inventory-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "durationMs": 0,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Most likely root cause: inventory-service failed while handling the request (confidence HIGH), first seen in request req-scenario-ord-B001-125812 at 2026-12-25T12:00:00Z.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "inventory-service failed while handling the request",
+            "originatingService": "inventory-service",
+            "confidence": "HIGH",
+            "reasoning": "The first error of request req-scenario-ord-B001-125812 is in inventory-service (L004: \"inventory unavailable: simulated out-of-stock\"). Errors followed in order-service, consistent with the failure propagating to callers.",
+            "evidenceIds": [
+              "L004"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L004",
+            "description": "inventory-service: inventory unavailable: simulated out-of-stock"
+          },
+          {
+            "logId": "L005",
+            "description": "order-service: inventory reservation failed: inventory-service returned 500"
+          }
+        ],
+        "affectedServices": [
+          "inventory-service",
+          "order-service"
+        ],
+        "remediation": [
+          "Investigate inventory-service's failing operation around the first error."
+        ],
+        "uncertainties": [
+          "Cross-service ordering assumes synchronized clocks."
+        ]
+      }
+    },
+    {
+      "case": "C",
+      "source": "real: demo scenario C captured from Loki on 2026-12-25",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "returning malformed response body"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service"
+      ],
+      "confidences": [
+        "MEDIUM"
+      ],
+      "attempts": 1,
+      "durationMs": 0,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Most likely root cause: payment-service returned a malformed response (confidence MEDIUM), first seen in request req-scenario-ord-C001-124841 at 2026-12-25T12:00:00Z.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "payment-service returned a malformed response",
+            "originatingService": "payment-service",
+            "confidence": "MEDIUM",
+            "reasoning": "The first error of request req-scenario-ord-C001-124841 is in order-service (L004: \"payment failed: payment-service bad response body: invalid character 'o' in literal null (expecting 'u')\"). Its error names payment-service, a service order-service calls. payment-service logged no error for this request, but its lines show it was involved.",
+            "evidenceIds": [
+              "L004",
+              "L003"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L003",
+            "description": "payment-service: returning malformed response body"
+          },
+          {
+            "logId": "L004",
+            "description": "order-service: payment failed: payment-service bad response body: invalid character 'o' in literal null (expecting 'u')"
+          }
+        ],
+        "affectedServices": [
+          "order-service",
+          "payment-service"
+        ],
+        "remediation": [
+          "Check payment-service's response serialization and any API contract change with order-service."
+        ],
+        "uncertainties": [
+          "payment-service logged no error for request req-scenario-ord-C001-124841; it is implicated by order-service's error message.",
+          "Cross-service ordering assumes synchronized clocks."
+        ]
+      }
+    },
+    {
+      "case": "D",
+      "source": "real: demo scenario D captured from Loki on 2026-12-25",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "payment declined"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "durationMs": 0,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Most likely root cause: payment-service failed while handling the request (confidence HIGH), first seen in request req-scenario-ord-D001-124841 at 2026-12-25T12:00:00Z.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "payment-service failed while handling the request",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "The first error of request req-scenario-ord-D001-124841 is in payment-service (L003: \"payment declined: simulated decline\"). Errors followed in order-service, consistent with the failure propagating to callers.",
+            "evidenceIds": [
+              "L003"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L003",
+            "description": "payment-service: payment declined: simulated decline"
+          },
+          {
+            "logId": "L004",
+            "description": "order-service: payment failed: payment-service returned 500"
+          }
+        ],
+        "affectedServices": [
+          "order-service",
+          "payment-service"
+        ],
+        "remediation": [
+          "Investigate payment-service's failing operation around the first error."
+        ],
+        "uncertainties": [
+          "Cross-service ordering assumes synchronized clocks."
+        ]
+      }
+    },
+    {
+      "case": "E",
+      "source": "real: demo scenario E captured from Loki on 2026-12-25",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "order-service"
+        ],
+        "keyLines": [
+          "triggering panic for scenario E"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "order-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "durationMs": 0,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Most likely root cause: order-service panicked while handling the request (confidence HIGH), first seen in request req-scenario-ord-E001-124841 at 2026-12-25T12:00:00Z.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "order-service panicked while handling the request",
+            "originatingService": "order-service",
+            "confidence": "HIGH",
+            "reasoning": "The first error of request req-scenario-ord-E001-124841 is in order-service (L002: \"triggering panic for scenario E\").",
+            "evidenceIds": [
+              "L002"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L002",
+            "description": "order-service: triggering panic for scenario E"
+          }
+        ],
+        "affectedServices": [
+          "order-service"
+        ],
+        "remediation": [
+          "Fix the panic in order-service and add a regression test for the failing input."
+        ],
+        "uncertainties": [
+          "1 error line(s) outside the investigated requests were present (first: L003).",
+          "Cross-service ordering assumes synchronized clocks."
+        ]
+      }
+    },
+    {
+      "case": "F",
+      "source": "synthetic: 30 unrelated client decode errors plus one payment gateway failure",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "bank gateway call failed"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service",
+        "order-service"
+      ],
+      "confidences": [
+        "HIGH",
+        "HIGH"
+      ],
+      "attempts": 1,
+      "durationMs": 6,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Most likely root cause: payment-service did not respond in time (confidence HIGH), first seen in request req-checkout-7f3a at 2026-12-25T12:00:05Z.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "payment-service did not respond in time",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "The first error of request req-checkout-7f3a is in payment-service (L003: \"bank gateway call failed: Post \\\"https://gateway.bank.example/charge\\\": context deadline exceeded\"). Errors followed in order-service, consistent with the failure propagating to callers.",
+            "evidenceIds": [
+              "L003"
+            ]
+          },
+          {
+            "rank": 2,
+            "title": "order-service returned a malformed response",
+            "originatingService": "order-service",
+            "confidence": "HIGH",
+            "reasoning": "The first error of request req-client-01 is in order-service (L006: \"decode order request: invalid character '}' looking for beginning of object key string\").",
+            "evidenceIds": [
+              "L006"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L003",
+            "description": "payment-service: bank gateway call failed: Post \"https://gateway.bank.example/charge\": context deadline exceeded"
+          },
+          {
+            "logId": "L004",
+            "description": "order-service: payment failed: payment-service returned 502"
+          }
+        ],
+        "affectedServices": [
+          "order-service",
+          "payment-service"
+        ],
+        "remediation": [
+          "Check payment-service latency, saturation and dependencies at the time of the incident.",
+          "Review payment-service's timeout and retry policy for calls to payment-service.",
+          "Check order-service's response serialization and any API contract change with order-service."
+        ],
+        "uncertainties": [
+          "28 error line(s) outside the investigated requests were present (first: L009).",
+          "Request IDs were discovered from error logs; 3 of 20 candidate requests were investigated.",
+          "Cross-service ordering assumes synchronized clocks."
+        ]
+      }
+    },
+    {
+      "case": "G",
+      "source": "synthetic: an inventory out-of-stock and an unrelated payment decline",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "inventory-service",
+          "payment-service"
+        ],
+        "keyLines": [
+          "inventory unavailable",
+          "payment declined"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "inventory-service",
+        "payment-service"
+      ],
+      "confidences": [
+        "HIGH",
+        "HIGH"
+      ],
+      "attempts": 1,
+      "durationMs": 1,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Most likely root cause: inventory-service failed while handling the request (confidence HIGH), first seen in request req-ord-G101 at 2026-12-25T12:00:00Z.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "inventory-service failed while handling the request",
+            "originatingService": "inventory-service",
+            "confidence": "HIGH",
+            "reasoning": "The first error of request req-ord-G101 is in inventory-service (L004: \"inventory unavailable: item sku-4411 out of stock\"). Errors followed in order-service, consistent with the failure propagating to callers.",
+            "evidenceIds": [
+              "L004"
+            ]
+          },
+          {
+            "rank": 2,
+            "title": "payment-service failed while handling the request",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "The first error of request req-ord-G202 is in payment-service (L008: \"payment declined: card issuer declined: insufficient funds\"). Errors followed in order-service, consistent with the failure propagating to callers.",
+            "evidenceIds": [
+              "L008"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L004",
+            "description": "inventory-service: inventory unavailable: item sku-4411 out of stock"
+          },
+          {
+            "logId": "L005",
+            "description": "order-service: inventory reservation failed: inventory-service returned 500"
+          }
+        ],
+        "affectedServices": [
+          "inventory-service",
+          "order-service",
+          "payment-service"
+        ],
+        "remediation": [
+          "Investigate inventory-service's failing operation around the first error.",
+          "Investigate payment-service's failing operation around the first error."
+        ],
+        "uncertainties": [
+          "Cross-service ordering assumes synchronized clocks."
+        ]
+      }
+    },
+    {
+      "case": "H",
+      "source": "synthetic: the caller's error names inventory-service, but inventory answered quickly; order-service exhausted its own deadline waiting for a database connection",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "order-service"
+        ],
+        "keyLines": [
+          "db connection pool exhausted, waiting for a connection"
+        ]
+      },
+      "pass": false,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": false,
+        "evidence": false
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "inventory-service"
+      ],
+      "confidences": [
+        "MEDIUM"
+      ],
+      "attempts": 1,
+      "durationMs": 0,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Most likely root cause: inventory-service did not respond in time (confidence MEDIUM), first seen in request req-ord-H777 at 2026-12-25T12:00:05Z.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "inventory-service did not respond in time",
+            "originatingService": "inventory-service",
+            "confidence": "MEDIUM",
+            "reasoning": "The first error of request req-ord-H777 is in order-service (L006: \"inventory reservation failed: inventory-service: context deadline exceeded\"). Its error names inventory-service, a service order-service calls. inventory-service logged no error for this request, but its lines show it was involved.",
+            "evidenceIds": [
+              "L006",
+              "L005"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L002",
+            "description": "order-service: db connection pool exhausted, waiting for a connection"
+          },
+          {
+            "logId": "L006",
+            "description": "order-service: inventory reservation failed: inventory-service: context deadline exceeded"
+          }
+        ],
+        "affectedServices": [
+          "inventory-service",
+          "order-service"
+        ],
+        "remediation": [
+          "Check inventory-service latency, saturation and dependencies at the time of the incident.",
+          "Review order-service's timeout and retry policy for calls to inventory-service."
+        ],
+        "uncertainties": [
+          "inventory-service logged no error for request req-ord-H777; it is implicated by order-service's error message.",
+          "Cross-service ordering assumes synchronized clocks."
+        ]
+      }
+    },
+    {
+      "case": "I",
+      "source": "synthetic: healthy traffic only",
+      "expected": {
+        "verdict": "NO_FAILURE_DETECTED",
+        "origins": [],
+        "keyLines": []
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "NO_FAILURE_DETECTED",
+      "attempts": 1,
+      "durationMs": 0,
+      "report": {
+        "verdict": "NO_FAILURE_DETECTED",
+        "summary": "No error-level logs were found for order-service, payment-service, inventory-service in the incident window.",
+        "hypotheses": [],
+        "timeline": [],
+        "affectedServices": [],
+        "remediation": [],
+        "uncertainties": []
+      }
+    }
+  ],
+  "summary": {
+    "cases": 9,
+    "passed": 8,
+    "firstTryValid": 9,
+    "errors": 0,
+    "requests": 9,
+    "httpRequests": 0,
+    "promptTokens": 0,
+    "completionTokens": 0,
+    "totalMs": 8
+  }
+}

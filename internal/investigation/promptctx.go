@@ -191,11 +191,15 @@ func redactEvent(e Event, counts map[string]int) Event {
 	e.Raw = redactText(e.Raw, counts)
 	attrs := make([]Attr, len(e.Attrs))
 	for i, a := range e.Attrs {
+		before := a.Value
 		if sensitiveKey(a.Key) {
 			counts[redactSecret]++
 			a.Value = "[REDACTED:secret]"
 		} else {
 			a.Value = redactText(a.Value, counts)
+		}
+		if a.Value != before {
+			a.Literal = false // a marker is text, e.g. a card number logged as a number
 		}
 		attrs[i] = a
 	}
@@ -223,7 +227,11 @@ func renderLine(l Line) string {
 	}
 	b.WriteString(quote(e.Msg))
 	for _, a := range e.Attrs {
-		b.WriteString(" " + a.Key + "=" + quote(a.Value))
+		if a.Literal {
+			b.WriteString(" " + a.Key + "=" + a.Value)
+		} else {
+			b.WriteString(" " + a.Key + "=" + quote(a.Value))
+		}
 	}
 	return b.String()
 }
@@ -301,6 +309,24 @@ func (b *ContextBuilder) renderUser(inc *model.Incident, c Correlation, all []Li
 }
 
 // coverageNotes tells the model what it is not seeing, so it can say so.
+// redactionNote states what was actually redacted, so the model neither
+// hunts for markers that are not there nor wonders why a value is hidden.
+func redactionNote(counts map[string]int) string {
+	total := 0
+	for _, n := range counts {
+		total += n
+	}
+	if total == 0 {
+		return "No values needed redaction."
+	}
+	kinds := slices.Sorted(maps.Keys(counts))
+	parts := make([]string, len(kinds))
+	for i, k := range kinds {
+		parts[i] = fmt.Sprintf("%s %d", k, counts[k])
+	}
+	return fmt.Sprintf("%d values were redacted and replaced with [REDACTED:<kind>] markers (%s).", total, strings.Join(parts, ", "))
+}
+
 func coverageNotes(inc *model.Incident, c Correlation, cov Coverage, s ContextStats) []string {
 	var notes []string
 	// What the error search found, including zeros: "we looked and found
@@ -339,7 +365,7 @@ func coverageNotes(inc *model.Incident, c Correlation, cov Coverage, s ContextSt
 	if s.Cut > 0 {
 		notes = append(notes, fmt.Sprintf("%d long lines were shortened.", s.Cut))
 	}
-	notes = append(notes, "Secrets and personal data were replaced with [REDACTED:<kind>] markers.",
+	notes = append(notes, redactionNote(s.Redactions),
 		"Timestamps come from each service's own clock; cross-service order assumes synchronized clocks.")
 	return notes
 }

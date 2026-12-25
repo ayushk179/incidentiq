@@ -147,7 +147,7 @@ Invalid values stop the process at startup with a clear message. Secrets are nev
 | **Workers and queue** | | |
 | `WORKER_CONCURRENCY` | `4` | Investigations in parallel per process |
 | `WORKER_POLL_INTERVAL` | `1s` | Wait after finding no work (jittered) |
-| `WORKER_JOB_TIMEOUT` | `3m` | Hard limit per attempt; must exceed 2 × `LLM_TIMEOUT` |
+| `WORKER_JOB_TIMEOUT` | `5m` | Hard limit per attempt; must exceed 2 × `LLM_TIMEOUT` |
 | `WORKER_MAX_ATTEMPTS` | `3` | Attempts before FAILED |
 | `WORKER_SHUTDOWN_GRACE` | `20s` | Time in-flight jobs get on shutdown |
 | `REAPER_INTERVAL` | `30s` | How often expired leases are requeued |
@@ -164,7 +164,7 @@ Invalid values stop the process at startup with a clear message. Secrets are nev
 | `LLM_MODEL` | `gemini-3.6-flash` | Model ID |
 | `GEMINI_API_KEY` | — | Required for `gemini`; never logged |
 | `GEMINI_BASE_URL` | Google's endpoint | Override for proxies or tests |
-| `LLM_TIMEOUT` | `60s` | Per HTTP request |
+| `LLM_TIMEOUT` | `120s` | Per HTTP request (thinking models can take over a minute) |
 | `LLM_MAX_RETRIES` | `2` | Retries on transport errors and 5xx |
 | `LLM_RPM` | `5` | Requests per minute per process (`0` = unlimited) |
 | `LLM_MAX_OUTPUT_TOKENS` | `8192` | Output cap, including reasoning |

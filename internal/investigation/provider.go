@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/ayushk179/incidentiq/internal/model"
 )
@@ -45,6 +46,46 @@ type Analysis struct {
 	Output           string // the report as JSON text, exactly as the provider produced it
 	PromptTokens     *int   // nil when the provider has no token cost (mock)
 	CompletionTokens *int
+
+	// Calls records each request the provider made for this answer,
+	// retries included. Empty for providers that make none (mock).
+	Calls []ProviderCall
+}
+
+// ProviderCall is one request to a model API, for diagnosing slow or
+// failed analyses: counters say how many retries happened, these say why.
+type ProviderCall struct {
+	// Outcome: ok, timeout (this request's own deadline), cancelled (the
+	// job's deadline or shutdown), rate_limited, quota_day, http_<code>,
+	// transport, blocked, bad_response.
+	Outcome    string `json:"outcome"`
+	DurationMS int64  `json:"durationMs"`
+	WaitMS     int64  `json:"waitMs,omitempty"` // rate limiter + backoff before it
+}
+
+// CallsError is returned by a provider whose Analyze failed after making
+// requests, so the calls are not lost with the error. Find it with
+// errors.As; Unwrap keeps the cause visible (e.g. Permanent()).
+type CallsError struct {
+	Err   error
+	Calls []ProviderCall
+}
+
+func (e *CallsError) Error() string { return e.Err.Error() + " [" + SummarizeCalls(e.Calls) + "]" }
+func (e *CallsError) Unwrap() error { return e.Err }
+
+// SummarizeCalls renders calls compactly for errors and logs, e.g.
+// "3 requests: timeout 60.0s, timeout 60.0s, http_503 0.4s".
+func SummarizeCalls(calls []ProviderCall) string {
+	parts := make([]string, len(calls))
+	for i, c := range calls {
+		parts[i] = fmt.Sprintf("%s %.1fs", c.Outcome, float64(c.DurationMS)/1000)
+	}
+	noun := "requests"
+	if len(calls) == 1 {
+		noun = "request"
+	}
+	return fmt.Sprintf("%d %s: %s", len(calls), noun, strings.Join(parts, ", "))
 }
 
 // Line is a log event with the stable ID reports cite ("L001").

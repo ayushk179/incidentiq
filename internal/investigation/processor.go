@@ -36,6 +36,9 @@ type logCoverage struct {
 	Correlation Stats        `json:"correlation"`
 	Context     ContextStats `json:"context"`
 	Validation  validation   `json:"validation"`
+	// LLMCalls are the provider's requests for the accepted answer and its
+	// repair, retries included: why an analysis was slow.
+	LLMCalls []ProviderCall `json:"llmCalls,omitempty"`
 }
 
 // validation records how the answer was accepted, for the evaluation
@@ -76,6 +79,7 @@ func (p *Processor) Process(ctx context.Context, inc *model.Incident) (*model.In
 	}
 	coverageJSON, err := json.Marshal(logCoverage{
 		Coverage: ev.Coverage, Correlation: corr.Stats, Context: ai.Context, Validation: val,
+		LLMCalls: an.Calls,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encode coverage: %w", err)
@@ -111,6 +115,7 @@ func (p *Processor) analyze(ctx context.Context, inc *model.Incident, ai Analysi
 		}
 		total.PromptTokens = addTokens(total.PromptTokens, an.PromptTokens)
 		total.CompletionTokens = addTokens(total.CompletionTokens, an.CompletionTokens)
+		total.Calls = append(total.Calls, an.Calls...)
 
 		doc, problems := ParseReport(an.Output)
 		if len(problems) == 0 {

@@ -340,7 +340,7 @@ attempt, inventory-service HIGH citing L004–L006; 1012 prompt / 1658 completio
 `internal/eval`, `cmd/eval`. Case files (`internal/eval/cases/*.json`, embedded) hold an
 incident, raw JSON log lines with microsecond offsets, and the expected verdict, origin(s) and
 key root-cause lines. A fake Loki serves them with the real label/request-ID filtering; the real
-Fetcher → Correlator → ContextBuilder → provider → validator → repair path runs, under a 3-min
+Fetcher → Correlator → ContextBuilder → provider → validator → repair path runs, under a 5-min
 case timeout. Scoring is deterministic: valid report, verdict, top-N origins equal the expected
 set, every key line cited. Cases: A–E real demo captures; F noise storm, G two failures,
 H misleading caller message (the blame rule fails it), I no failure — all synthetic and labelled.

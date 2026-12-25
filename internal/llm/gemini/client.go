@@ -15,11 +15,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/ayushk179/incidentiq/internal/investigation"
@@ -45,6 +45,7 @@ type Config struct {
 	MaxRetries      int           // after the first request
 	RPM             int           // requests per minute for this process; 0 = no limit
 	MaxOutputTokens int
+	Logger          *slog.Logger // retries are logged at WARN; nil discards
 }
 
 // Client implements investigation.Provider.
@@ -53,10 +54,7 @@ type Client struct {
 	http    *http.Client
 	limiter *limiter
 
-	// For measurement (the eval harness): HTTP requests sent, and time
-	// spent waiting for the limiter or between retries.
-	requests  atomic.Int64
-	waitNanos atomic.Int64
+	logger *slog.Logger
 
 	// Overridable in tests, so retries need no real waiting.
 	backoffBase, backoffMax time.Duration
@@ -69,15 +67,20 @@ func New(cfg Config, httpClient *http.Client) (*Client, error) {
 	}
 	cfg.BaseURL = strings.TrimRight(cmp.Or(cfg.BaseURL, DefaultBaseURL), "/")
 	cfg.Model = strings.TrimPrefix(cmp.Or(cfg.Model, DefaultModel), "models/")
-	cfg.Timeout = cmp.Or(cfg.Timeout, 60*time.Second)
+	cfg.Timeout = cmp.Or(cfg.Timeout, 120*time.Second)
 	cfg.MaxOutputTokens = cmp.Or(cfg.MaxOutputTokens, 8192)
 	if httpClient == nil {
 		httpClient = &http.Client{} // per-request timeouts come from the context
+	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
 	}
 	return &Client{
 		cfg:         cfg,
 		http:        httpClient,
 		limiter:     newLimiter(cfg.RPM),
+		logger:      logger.With("component", "gemini", "model", cfg.Model),
 		backoffBase: time.Second,
 		backoffMax:  10 * time.Second,
 		sleep:       sleep,
@@ -86,11 +89,6 @@ func New(cfg Config, httpClient *http.Client) (*Client, error) {
 
 func (c *Client) Name() string { return "gemini" }
 
-// Counters returns the HTTP requests sent so far and the time spent
-// waiting (rate limiter, retry backoff). Safe for concurrent use.
-func (c *Client) Counters() (requests int64, waited time.Duration) {
-	return c.requests.Load(), time.Duration(c.waitNanos.Load())
-}
 func (c *Client) Model() string { return c.cfg.Model }
 
 // Analyze sends the prompt (and, on a repair, the previous answer and the
@@ -102,41 +100,94 @@ func (c *Client) Analyze(ctx context.Context, in investigation.AnalysisInput) (*
 		return nil, fmt.Errorf("gemini: encode request: %w", err)
 	}
 
-	var lastErr error
+	// Every request is recorded, so a slow or failed analysis can be
+	// explained afterwards: on success the calls ride on the Analysis, on
+	// failure inside a CallsError.
+	var (
+		calls   []investigation.ProviderCall
+		lastErr error
+	)
+	fail := func(err error) error {
+		if len(calls) == 0 {
+			return err
+		}
+		return &investigation.CallsError{Err: err, Calls: calls}
+	}
 	for attempt := 0; attempt <= c.cfg.MaxRetries; attempt++ {
+		var waited time.Duration
 		if attempt > 0 {
 			d, ok := c.retryWait(attempt, lastErr)
 			if !ok {
-				return nil, lastErr
+				return nil, fail(lastErr)
 			}
 			if dl, has := ctx.Deadline(); has && time.Until(dl) < d {
-				return nil, fmt.Errorf("gemini: not enough time left to retry: %w", lastErr)
+				return nil, fail(fmt.Errorf("gemini: not enough time left to retry: %w", lastErr))
 			}
-			c.waitNanos.Add(int64(d))
+			c.logger.Warn("request failed; retrying",
+				"outcome", calls[len(calls)-1].Outcome, "attempt", attempt+1, "retry_in", d.Round(time.Millisecond).String())
 			if !c.sleep(ctx, d) {
-				return nil, fmt.Errorf("gemini: %w (last error: %w)", ctx.Err(), lastErr)
+				return nil, fail(fmt.Errorf("gemini: %w (last error: %w)", ctx.Err(), lastErr))
 			}
+			waited += d
 		}
 		waitStart := time.Now()
 		if err := c.limiter.wait(ctx); err != nil {
-			return nil, fmt.Errorf("gemini: waiting for the rate limit: %w", err)
+			return nil, fail(fmt.Errorf("gemini: waiting for the rate limit: %w", err))
 		}
-		c.waitNanos.Add(int64(time.Since(waitStart)))
+		waited += time.Since(waitStart)
 
-		c.requests.Add(1)
+		start := time.Now()
 		an, err := c.do(ctx, body)
+		calls = append(calls, investigation.ProviderCall{
+			Outcome:    outcome(ctx, err),
+			DurationMS: time.Since(start).Milliseconds(),
+			WaitMS:     waited.Milliseconds(),
+		})
 		if err == nil {
+			an.Calls = calls
 			return an, nil
 		}
 		if ctx.Err() != nil {
-			return nil, fmt.Errorf("gemini: %w", ctx.Err())
+			return nil, fail(fmt.Errorf("gemini: %w", ctx.Err()))
 		}
 		if !retryable(err) {
-			return nil, err
+			return nil, fail(err)
 		}
 		lastErr = err
 	}
-	return nil, fmt.Errorf("gemini: giving up after %d requests: %w", c.cfg.MaxRetries+1, lastErr)
+	return nil, fail(fmt.Errorf("gemini: giving up after %d requests: %w", c.cfg.MaxRetries+1, lastErr))
+}
+
+// outcome classifies one request's result for ProviderCall.Outcome.
+func outcome(ctx context.Context, err error) string {
+	if err == nil {
+		return "ok"
+	}
+	if ctx.Err() != nil {
+		return "cancelled" // the caller's deadline or shutdown, not this request's timeout
+	}
+	var (
+		ae *APIError
+		be *BlockedError
+		te *transportError
+	)
+	switch {
+	case errors.As(err, &be):
+		return "blocked"
+	case errors.As(err, &ae):
+		switch {
+		case ae.DailyQuota:
+			return "quota_day"
+		case ae.HTTPStatus == http.StatusTooManyRequests:
+			return "rate_limited"
+		}
+		return fmt.Sprintf("http_%d", ae.HTTPStatus)
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout" // this request's own LLM_TIMEOUT
+	case errors.As(err, &te):
+		return "transport"
+	}
+	return "bad_response"
 }
 
 // retryWait is the wait before retry `attempt`: the server's retryDelay

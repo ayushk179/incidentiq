@@ -155,7 +155,7 @@ func newApp(cfg *config.Config, pool *pgxpool.Pool, logger *slog.Logger) (*app, 
 		MaxLines:   cfg.LokiMaxLines,
 	}, nil)
 	callGraph := investigation.CallGraph(cfg.ServiceDependencies)
-	provider, err := newProvider(cfg, callGraph)
+	provider, err := newProvider(cfg, callGraph, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +215,7 @@ func leaseOwner() string {
 
 // newProvider picks the LLM provider named by LLM_PROVIDER (validated by
 // config.Load). The mock needs nothing; gemini needs its key.
-func newProvider(cfg *config.Config, graph investigation.CallGraph) (investigation.Provider, error) {
+func newProvider(cfg *config.Config, graph investigation.CallGraph, logger *slog.Logger) (investigation.Provider, error) {
 	switch cfg.LLMProvider {
 	case "gemini":
 		p, err := gemini.New(gemini.Config{
@@ -226,6 +226,7 @@ func newProvider(cfg *config.Config, graph investigation.CallGraph) (investigati
 			MaxRetries:      cfg.LLMMaxRetries,
 			RPM:             cfg.LLMRPM,
 			MaxOutputTokens: cfg.LLMMaxOutputTokens,
+			Logger:          logger,
 		}, nil)
 		if err != nil {
 			return nil, fmt.Errorf("llm provider: %w", err)

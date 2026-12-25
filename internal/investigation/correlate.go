@@ -31,6 +31,10 @@ func (g CallGraph) calls(caller, callee string) bool {
 type Attr struct {
 	Key   string
 	Value string
+	// Literal: the JSON value was a number, boolean or null, so the prompt
+	// can show it unquoted (waited_ms=4942, not waited_ms="4942"). Safe:
+	// the JSON decoder validated it, so it holds no quotes or markup.
+	Literal bool
 }
 
 // Event is one normalized log line.
@@ -259,12 +263,21 @@ func normalize(service string, e loki.Entry) Event {
 		case keyTime, keyLevel, keyMsg, keyRequestID:
 			continue
 		}
-		evt.Attrs = append(evt.Attrs, Attr{Key: k, Value: renderValue(fields[k])})
+		evt.Attrs = append(evt.Attrs, Attr{Key: k, Value: renderValue(fields[k]), Literal: isLiteral(fields[k])})
 	}
 	return evt
 }
 
 // renderValue turns a decoded JSON value into a plain string.
+// isLiteral reports JSON numbers, booleans and null.
+func isLiteral(v any) bool {
+	switch v.(type) {
+	case json.Number, bool, nil:
+		return true
+	}
+	return false
+}
+
 func renderValue(v any) string {
 	switch x := v.(type) {
 	case string:

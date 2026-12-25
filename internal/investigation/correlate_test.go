@@ -149,7 +149,7 @@ func TestNormalize(t *testing.T) {
 			in: entry(lt, "INFO",
 				`{"time":"2026-12-22T10:00:00.123456789Z","level":"info","msg":"m","request_id":"r","z":1,"amount":99.99,"a":"x"}`),
 			want: Event{Time: ts("2026-12-22T10:00:00.123456789Z"), Service: "svc", Level: "INFO", RequestID: "r", Msg: "m",
-				Attrs: []Attr{{"a", "x"}, {"amount", "99.99"}, {"z", "1"}}, Parsed: true},
+				Attrs: []Attr{{"a", "x", false}, {"amount", "99.99", true}, {"z", "1", true}}, Parsed: true},
 		},
 		{
 			name: "missing time falls back to Loki time",
@@ -180,7 +180,7 @@ func TestNormalize(t *testing.T) {
 			name: "nested values render as compact JSON",
 			in:   entry(lt, "INFO", `{"msg":"m","ctx":{"k":[1,"<b>"]},"ok":true,"none":null}`),
 			want: Event{Time: lt, Service: "svc", Level: "INFO", Msg: "m", Parsed: true,
-				Attrs: []Attr{{"ctx", `{"k":[1,"<b>"]}`}, {"none", "null"}, {"ok", "true"}}},
+				Attrs: []Attr{{"ctx", `{"k":[1,"<b>"]}`, false}, {"none", "null", true}, {"ok", "true", true}}},
 		},
 	}
 	for _, tt := range tests {

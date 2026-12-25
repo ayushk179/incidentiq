@@ -2,6 +2,7 @@ package eval
 
 import (
 	"fmt"
+	"github.com/ayushk179/incidentiq/internal/investigation"
 	"strings"
 )
 
@@ -69,6 +70,9 @@ func Markdown(title string, results []Result) string {
 		if r.HTTPRequests > 0 {
 			calls += fmt.Sprintf(" (%d)", r.HTTPRequests)
 		}
+		if failed := failedOutcomes(r.Calls); failed != "" {
+			calls += " " + failed
+		}
 		took := fmt.Sprintf("%.1fs", float64(r.DurationMS)/1000)
 		if r.WaitedMS > 0 {
 			took += fmt.Sprintf(" (%.1fs)", float64(r.WaitedMS)/1000)
@@ -124,6 +128,29 @@ func SystemPrompt(results []Result) string {
 // fence wraps text in a ~~~ code block (log lines may contain backticks).
 func fence(s, lang string) string {
 	return "~~~" + lang + "\n" + strings.TrimRight(s, "\n") + "\n~~~\n\n"
+}
+
+// failedOutcomes lists why requests failed, e.g. "timeout×2, http_503".
+func failedOutcomes(calls []investigation.ProviderCall) string {
+	var order []string
+	count := map[string]int{}
+	for _, c := range calls {
+		if c.Outcome == "ok" {
+			continue
+		}
+		if count[c.Outcome] == 0 {
+			order = append(order, c.Outcome)
+		}
+		count[c.Outcome]++
+	}
+	parts := make([]string, len(order))
+	for i, o := range order {
+		parts[i] = o
+		if count[o] > 1 {
+			parts[i] += fmt.Sprintf("×%d", count[o])
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 func mark(ok bool) string {

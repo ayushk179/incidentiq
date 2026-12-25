@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ayushk179/incidentiq/internal/loki"
 	"github.com/ayushk179/incidentiq/internal/model"
@@ -240,4 +241,47 @@ func TestBuildEmpty(t *testing.T) {
 		t.Errorf("prompt lacks %q:\n%s", want, in.Prompt.User)
 	}
 
+}
+
+// JSON numbers, booleans and null are shown unquoted, so the model can tell
+// 4942 from "4942"; strings, objects and redaction markers stay quoted.
+func TestRenderLineLiterals(t *testing.T) {
+	t.Parallel()
+	c := NewCorrelator(nil, DefaultSkewTolerance)
+	ev := &Evidence{ErrorLines: map[string][]loki.Entry{"svc": {{
+		Timestamp: time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC),
+		Labels:    map[string]string{"service": "svc", "level": "ERROR"},
+		Line: `{"time":"2026-12-25T12:00:00Z","level":"ERROR","msg":"m","waited_ms":4942,"code":"4942",` +
+			`"ok":false,"none":null,"ctx":{"a":1},"card":4111111111111111}`,
+	}}}}
+	corr := c.Correlate(ev)
+	inc := &model.Incident{Services: []string{"svc"}}
+	in := NewContextBuilder(ContextConfig{}, nil).Build(inc, corr, ev.Coverage)
+
+	line := renderLine(in.Lines[0])
+	for _, want := range []string{
+		` waited_ms=4942`, ` code="4942"`, ` ok=false`, ` none=null`, ` ctx="{\"a\":1}"`,
+		` card="[REDACTED:card]"`, // a redacted number becomes a quoted marker
+	} {
+		if !strings.Contains(line, want) {
+			t.Errorf("line lacks %q:\n%s", want, line)
+		}
+	}
+}
+
+func TestRedactionNote(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		counts map[string]int
+		want   string
+	}{
+		{nil, "No values needed redaction."},
+		{map[string]int{"email": 0}, "No values needed redaction."},
+		{map[string]int{"secret": 2, "email": 1}, "3 values were redacted and replaced with [REDACTED:<kind>] markers (email 1, secret 2)."},
+	}
+	for _, tt := range tests {
+		if got := redactionNote(tt.counts); got != tt.want {
+			t.Errorf("redactionNote(%v) = %q, want %q", tt.counts, got, tt.want)
+		}
+	}
 }

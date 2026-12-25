@@ -423,6 +423,31 @@ func TestFailures(t *testing.T) {
 			wantStatus:  "COMPLETED",
 			wantAttempt: 1,
 			wantCalls:   3,
+			check: func(t *testing.T, a *testApp, id string) {
+				// The report says why the analysis needed 3 requests.
+				resp, err := http.Get(a.url + "/api/v1/incidents/" + id + "/report")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = resp.Body.Close() }()
+				var rep struct {
+					LogCoverage struct {
+						LLMCalls []struct {
+							Outcome string `json:"outcome"`
+						} `json:"llmCalls"`
+					} `json:"logCoverage"`
+				}
+				if err := json.NewDecoder(resp.Body).Decode(&rep); err != nil {
+					t.Fatal(err)
+				}
+				var got []string
+				for _, c := range rep.LogCoverage.LLMCalls {
+					got = append(got, c.Outcome)
+				}
+				if strings.Join(got, ",") != "http_503,http_503,ok" {
+					t.Errorf("report llmCalls = %v, want http_503,http_503,ok", got)
+				}
+			},
 		},
 		{
 			name: "gemini daily quota exhausted: FAILED at once, no retries",
@@ -433,6 +458,7 @@ func TestFailures(t *testing.T) {
 			wantStatus:  "FAILED",
 			wantAttempt: 1,
 			wantCalls:   1,
+			wantError:   "1 request: quota_day",
 		},
 		{
 			// Decision (2026-12-25): invalid output stays retryable, because a

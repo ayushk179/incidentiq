@@ -113,6 +113,11 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-25 | Defer benchmarks and load testing until functional requirements are settled | Performance work on a moving design is wasted; LLM latency (11–127 s) dominates today | benchmark now |
 | 2026-12-25 | Track docs/ in git; docs describe the system generically (any services, config-driven) with built vs planned marked | Public repo: architecture and API docs are the entry point for readers | keep docs private, README only |
 | 2026-12-25 | Invalid list cursor → 400 VALIDATION_FAILED via repository.ErrInvalidCursor | Was a 500 logged as an internal error; it is a client mistake | validate cursor in the handler |
+| 2026-12-26 | Providers record every request (outcome, duration, wait) as ProviderCall: on success in Analysis.Calls → report logCoverage.llmCalls; on failure in a CallsError (errors.As), which also appends a summary to lastError; retries logged at WARN | Counters said how many retries, not why; Hydrogen's 6 retries and B's timeout were unexplainable | counters only; logging only |
+| 2026-12-26 | Outcome "timeout" (this request's LLM_TIMEOUT) vs "cancelled" (job deadline or shutdown) | Says which limit to raise | one "timeout" outcome |
+| 2026-12-26 | Prompt shows JSON numbers, booleans and null unquoted (Attr.Literal); a redacted value is always a quoted marker | The model could not tell 4942 from "4942"; literals are decoder-validated, so no injection risk | quote everything |
+| 2026-12-26 | Prompt states the actual redaction count by kind, or "No values needed redaction." | The fixed note made the model look for markers that were not there | fixed note |
+| 2026-12-26 | LLM_TIMEOUT 60s → 120s, WORKER_JOB_TIMEOUT 3m → 5m (eval case limit too) | Hydrogen B: 3 requests ≈ 60 s each, all at the limit; Flash G: 127 s for one provider call implies a timed-out request and retry; timed-out requests still use quota. Cost: crash recovery takes job timeout + 1 m = 6 m | keep 60 s; drop retries on timeout |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |

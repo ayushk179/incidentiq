@@ -115,11 +115,11 @@ func Load() (*Config, error) {
 		dst      *time.Duration
 	}{
 		{"WORKER_POLL_INTERVAL", "1s", &cfg.WorkerPollInterval},
-		{"WORKER_JOB_TIMEOUT", "3m", &cfg.WorkerJobTimeout},
+		{"WORKER_JOB_TIMEOUT", "5m", &cfg.WorkerJobTimeout},
 		{"WORKER_SHUTDOWN_GRACE", "20s", &cfg.WorkerShutdownGrace},
 		{"REAPER_INTERVAL", "30s", &cfg.ReaperInterval},
 		{"LOKI_TIMEOUT", "10s", &cfg.LokiTimeout},
-		{"LLM_TIMEOUT", "60s", &cfg.LLMTimeout},
+		{"LLM_TIMEOUT", "120s", &cfg.LLMTimeout},
 	}
 	for _, d := range durations {
 		raw := getEnv(d.key, d.def)
