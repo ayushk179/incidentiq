@@ -11,4 +11,7 @@ var (
 	// ErrLeaseLost means a fenced write matched no row: the caller's lease
 	// token is no longer current (reaped and possibly re-claimed elsewhere).
 	ErrLeaseLost = errors.New("lease lost")
+	// ErrInvalidCursor means a pagination cursor could not be decoded: the
+	// client sent something it did not get from us. A client error (400).
+	ErrInvalidCursor = errors.New("invalid cursor")
 )

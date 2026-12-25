@@ -27,6 +27,23 @@ type fakeService struct {
 	err    error
 }
 
+func (f *fakeService) List(context.Context, repository.ListParams) (*repository.ListResult, error) {
+	return nil, f.err
+}
+
+// A cursor the repository cannot decode is the client's mistake: 400, not 500.
+func TestListInvalidCursor(t *testing.T) {
+	t.Parallel()
+	svc := &fakeService{err: fmt.Errorf("service: list incidents: repository: %w: bad base64", repository.ErrInvalidCursor)}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/incidents", NewIncidentHandler(svc).List)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/incidents?cursor=not-a-cursor", nil))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"VALIDATION_FAILED"`) {
+		t.Errorf("got %d %s, want 400 VALIDATION_FAILED", rec.Code, rec.Body.String())
+	}
+}
+
 func (f *fakeService) GetReport(context.Context, uuid.UUID) (*model.InvestigationReport, error) {
 	return f.report, f.err
 }

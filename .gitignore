@@ -7,9 +7,11 @@ coverage.out
 !.vscode/settings.json
 
 CLAUDE.md
-docs/
 
 # never commit keys
 id_*
 *.pem
 *.key
+
+# personal notes, kept local
+docs/spec.private.md

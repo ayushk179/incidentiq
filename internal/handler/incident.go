@@ -238,6 +238,8 @@ func handleServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "VALIDATION_FAILED", "request validation failed", details...)
 	case errors.Is(err, repository.ErrNotFound):
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "incident not found")
+	case errors.Is(err, repository.ErrInvalidCursor):
+		writeError(w, http.StatusBadRequest, "VALIDATION_FAILED", "cursor is invalid; use nextCursor from a previous response")
 	case errors.Is(err, repository.ErrConflict):
 		writeError(w, http.StatusConflict, "INVALID_STATE", "incident is not in a retryable state")
 	default:

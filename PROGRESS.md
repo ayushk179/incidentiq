@@ -53,10 +53,11 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 
 ## Phase 5 — Testing and deployment
 - [x] Failure tests (timeouts, Loki down, rate limits, malformed output, restart): end-to-end in `cmd/api/app_test.go`; found and fixed /ready hanging on an unreachable DB
-- [ ] Benchmarks: sequential vs concurrent fetch, correlation (record real numbers)
+- [ ] Benchmarks: sequential vs concurrent fetch, correlation (record real numbers): **deferred** until the functional requirements are settled
+- [ ] Later, after functional sign-off: load-test the API and job queue (incident intake rate, claims/sec, Postgres contention, workers vs throughput); design drafted 2026-12-25 (controlled fake-Loki + live dev-stack fetch benchmarks; correlate/context CPU cost at 100–50k lines)
 - [x] Dockerfile + full `docker compose up --build` (distroless nonroot, 23.8 MB; `make deps` for local dev)
 - [x] GitHub Actions: build, test, race, vet, lint (first run green: lint, test incl. testcontainers, docker)
-- [ ] README, architecture.md, api.md
+- [x] README, architecture.md, api.md (docs/ now tracked; generalised, scaling section; found and fixed invalid cursor → 500)
 
 ---
 
@@ -109,6 +110,9 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done
 | 2026-12-25 | Tests fast-forward retry backoff and leases in SQL | No production settings that only tests use | WORKER_RETRY_BACKOFF setting |
 | 2026-12-25 | Invalid LLM output stays retryable (worst case 3 attempts x 2 calls = 6 requests, pinned by a test) | Output varies per call, so a fresh attempt often succeeds; the eval showed invalid output is rare | make ErrInvalidOutput permanent (2 calls max) |
 | 2026-12-25 | /ready pings the DB with a 2s deadline; /health checks nothing | An unreachable DB never answers, so Ping waited as long as the caller (found by the e2e test); restarting would not fix a DB outage | Ping with the request context only |
+| 2026-12-25 | Defer benchmarks and load testing until functional requirements are settled | Performance work on a moving design is wasted; LLM latency (11–127 s) dominates today | benchmark now |
+| 2026-12-25 | Track docs/ in git; docs describe the system generically (any services, config-driven) with built vs planned marked | Public repo: architecture and API docs are the entry point for readers | keep docs private, README only |
+| 2026-12-25 | Invalid list cursor → 400 VALIDATION_FAILED via repository.ErrInvalidCursor | Was a 500 logged as an internal error; it is a client mistake | validate cursor in the handler |
 
 ## Learnings log (Go concepts I can now explain)
 | Date | Concept | One-line explanation in my own words |

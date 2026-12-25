@@ -174,6 +174,12 @@ func TestListPaginationAndFilter(t *testing.T) {
 	repo := newRepo(t)
 	ctx := context.Background()
 
+	for _, bad := range []string{"%%%", "bm90IGpzb24="} { // not base64; base64 of "not json"
+		if _, err := repo.List(ctx, repository.ListParams{Limit: 5, Cursor: bad}); !errors.Is(err, repository.ErrInvalidCursor) {
+			t.Errorf("List(cursor=%q) error = %v, want ErrInvalidCursor", bad, err)
+		}
+	}
+
 	// Five incidents with distinct created_at; i=4 is newest.
 	base := time.Now().UTC().Truncate(time.Microsecond)
 	var ids []uuid.UUID

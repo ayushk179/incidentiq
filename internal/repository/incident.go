@@ -468,11 +468,11 @@ func encodeCursor(c pageCursor) string {
 func decodeCursor(s string) (pageCursor, error) {
 	b, err := base64.StdEncoding.DecodeString(s)
 	if err != nil {
-		return pageCursor{}, fmt.Errorf("invalid cursor: %w", err)
+		return pageCursor{}, fmt.Errorf("%w: %w", ErrInvalidCursor, err)
 	}
 	var c pageCursor
 	if err := json.Unmarshal(b, &c); err != nil {
-		return pageCursor{}, fmt.Errorf("invalid cursor: %w", err)
+		return pageCursor{}, fmt.Errorf("%w: %w", ErrInvalidCursor, err)
 	}
 	return c, nil
 }
