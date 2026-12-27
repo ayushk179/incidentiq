@@ -254,7 +254,13 @@ Returns the latest report once the incident is `COMPLETED`.
     ],
     "affectedServices": ["inventory", "checkout"],
     "remediation": ["Check inventory database health and connection limits."],
-    "uncertainties": ["Cross-service order assumes synchronized clocks."]
+    "uncertainties": ["Cross-service order assumes synchronized clocks."],
+    "evidence": [
+      {"id": "L005", "time": "2026-12-26T10:14:03.120Z", "service": "inventory", "level": "ERROR",
+       "line": "L005 2026-12-26T10:14:03.12Z inventory ERROR \"db query failed\" request_id=\"r-81\""},
+      {"id": "L006", "time": "2026-12-26T10:14:03.180Z", "service": "checkout", "level": "ERROR",
+       "line": "L006 2026-12-26T10:14:03.18Z checkout ERROR \"inventory reservation failed\" request_id=\"r-81\""}
+    ]
   },
   "logCoverage": {
     "errorFetches": [
@@ -282,9 +288,10 @@ Returns the latest report once the incident is `COMPLETED`.
 | `verdict` | `ROOT_CAUSE_IDENTIFIED`: at least one evidence-backed hypothesis. `INSUFFICIENT_EVIDENCE`: something failed but the logs do not show why. `NO_FAILURE_DETECTED`: no failure in the window. |
 | `hypotheses` | Up to 3, ranked. `originatingService` is where the failure started, which is often not where the error was reported. |
 | `confidence` | `HIGH` requires a cited line from the originating service itself (enforced). `MEDIUM`/`LOW` mean the cause is inferred, e.g. from a caller's timeout. |
-| `evidenceIds` | IDs of log lines the model was shown. Every ID is checked to exist. The lines themselves are not stored in the report; use the timeline descriptions and the query in `logCoverage` to find them in your log tool. |
+| `evidenceIds` | IDs of log lines the model was shown. Every ID is checked to exist. |
+| `evidence` | Every cited line exactly as the model saw it: redacted and cut to the line limit. Filled by IncidentIQ after validation, never by the model, so each claim can be checked without opening Loki. |
 | `uncertainties` | What the report could not establish. Read these before acting. |
-| `logCoverage` | What was actually searched: per-query results and errors, request-ID discovery, deduplication, what fit in the prompt, what was redacted, whether the answer needed a repair. A query with an `error` or `truncated: true` means the report may be missing evidence. |
+| `logCoverage` | What was actually searched: per-query results and errors, request-ID discovery, deduplication, what fit in the prompt, what was redacted, whether the answer needed a repair. A query with an `error` or `truncated: true` means the report may be missing evidence; `sampledSlices` means a noisy service was sampled across the window. Log text in it (discovery messages) is redacted like the prompt. |
 | `runNumber` | 1 for the first run; increases with each manual retry. |
 | `promptTokens`, `completionTokens` | As reported by the model API; completion includes reasoning tokens. Absent for the mock provider. |
 

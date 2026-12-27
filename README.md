@@ -71,7 +71,7 @@ shown or claims certainty it has no evidence for.
 | API authentication (API keys, hashed, fail-closed) | Built and tested |
 | Prometheus metrics + Grafana dashboard | Built and tested, verified live |
 | Shared LLM rate limiter | Deferred until more than two replicas (design in PROGRESS.md) |
-| Load testing | Planned, after the functional requirements are settled |
+| Benchmarks | Queue claim + complete and fetch concurrency measured (see `PROGRESS.md` → Benchmarks); full load testing planned |
 
 ---
 

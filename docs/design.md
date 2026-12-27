@@ -61,7 +61,9 @@ Runs only when the incident has no request ID (always for alert-triggered incide
 `investigation.Discover` is a pure function over per-service error lines; fetching them
 reuses the concurrent per-service fetch.
 
-1. Error lines per service: `{service="x", level="ERROR"}`, budget 1000 lines per service.
+1. Error lines per service: `{service="x", level="ERROR"}`, budget 1000 lines per service. A
+   service over budget is re-read as 10 time slices of 100 lines; sampled lines are weighted
+   so counts estimate the true totals (`docs/architecture.md` §5.1).
 2. Extract `request_id` from the JSON line. Lines without a valid ID (1-128 printable
    characters, no whitespace) are kept as *unattributed* evidence, not dropped.
 3. Rank (revised 2026-12-26): not steady noise (signature in ≥ 75% of 20 window slices), then
@@ -175,9 +177,13 @@ in `X-Grafana-Alerting-Signature` (default header name). The handler:
 - The raw payload is stored in `alert_payload` for audit.
 
 **Idempotency.** Grafana re-sends notifications for an active group (repeat interval,
-group changes). The dedup key is `(alert_group_key, alert_started_at)`, where
-`alert_started_at` is the earliest `startsAt` in the group. A partial unique index plus
-`INSERT ... ON CONFLICT DO NOTHING` makes duplicates return the existing incident ID.
+group changes). One investigation per episode: a notification continues the group's latest
+episode if it has the same earliest firing `startsAt`, or if any of its alerts (firing or
+resolved) started no later than the episode was last seen (`alert_last_seen_at`), and then
+returns the existing incident ID. A per-group advisory lock serialises deliveries; the unique
+index on `(alert_group_key, alert_started_at)` is a backstop. (Revised 2026-12-27: keying on
+the earliest start alone opened a second investigation when the earliest alert resolved
+while others kept firing.)
 
 **Responses.** 202 with the created incident ID; 200 for duplicates and intentional skips
 (so Grafana does not retry); 400 for malformed payloads; 401 for bad signatures; 413 for

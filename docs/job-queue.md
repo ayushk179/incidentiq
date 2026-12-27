@@ -50,7 +50,7 @@ FAILED --POST /retry--> PENDING  (attempt_count reset, retry_count + 1)
 | Completion checks the token, not `lease_expires_at` | If the lease expired but nobody re-claimed, the result is still valid. Only a new claim (new token) makes it stale. The token is the fence, not the clock. |
 | Fenced UPDATE first, then insert the report, one transaction | A worker that lost its lease never writes a report. |
 | Settle calls (Complete/Fail) use `context.WithoutCancel` + a short timeout | The job's own context may already be cancelled (timeout); recording the failure must not use the context that caused it. |
-| On shutdown, an unfinished job is abandoned, not failed | Shutdown is not the job's fault. The lease expires and the reaper requeues it. |
+| On shutdown, an unfinished job is released, not failed | Shutdown is not the job's fault. A fenced update returns it to PENDING, runnable now, with the interrupted attempt uncounted, so a deploy does not delay it until the lease expires. If the release fails (database down), the lease expires and the reaper requeues it as before. A crash cannot release, so crash loops still use up attempts. |
 | Reaper batches with `SKIP LOCKED LIMIT n` | Safe to run in every replica; short transactions even after a long outage. |
 | Retry backoff is exponential with a cap | Avoid hammering Loki or the LLM provider during an outage. |
 

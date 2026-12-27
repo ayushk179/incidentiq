@@ -246,9 +246,15 @@ sequenceDiagram
   until it is verified; a timestamp is mandatory so a captured request cannot be replayed later.
   Without a configured secret the route does not exist.
 - **Idempotent by construction.** Senders deliver at least once (retries, repeat intervals, HA
-  replicas). The key is the alert *episode*: the group plus its earliest start. A partial unique
-  index and `INSERT … ON CONFLICT DO NOTHING` make concurrent duplicates harmless without locks
-  or exception handling; ten simultaneous deliveries create exactly one incident (tested).
+  replicas). One investigation per alert *episode*: a stretch of the group firing. A notification
+  continues the group's latest episode if it has the same start, or if any of its alerts (firing
+  or resolved) began no later than the episode was last seen (`alert_last_seen_at`): those alerts
+  were firing during it. The group's earliest start alone is not a stable key, because it moves
+  when the earliest alert resolves while others keep firing, which would start a second
+  investigation of the same incident (a review found this; now tested). A transaction-scoped
+  advisory lock on the group key serialises deliveries of one group, and a unique index on
+  (group, start) remains as a backstop; ten simultaneous deliveries create exactly one incident
+  (tested).
 - **Investigate downstream of the symptom.** Alerting services are expanded with everything they
   call, through the call graph, because the alert fires where users feel the failure and the
   cause is usually further down.
@@ -291,14 +297,23 @@ An alert says *something is wrong in these services between t1 and t2*; it does 
 request. Discovery turns the window into a short list of request IDs worth following.
 
 1. **Error lines per service**: `{service="X", level="ERROR"}` over the window, all services
-   in parallel, with a per-query line budget.
+   in parallel, with a line budget per service (1,000). Loki returns the oldest lines first, so
+   on a noisy service a truncated read held only the start of the window, and an incident near
+   its end was never seen (a review found this; now tested). A service that exceeds the budget
+   is re-read as **10 equal time slices of 100 lines each**, concurrently, so every part of the
+   window is represented. Quiet services fit the budget and are read once, exactly. If any slice
+   fails, the service keeps its first read rather than a partial sample.
+   Each sampled line is **weighted** by how much of its slice the lines read actually cover:
+   100 lines covering the first 2 of 6 minutes stand for about 300 (capped at 60×). Rates,
+   novelty and the burst use these estimated counts, so a truncated read no longer
+   under-counts an error and makes a surge look like the usual rate.
 2. **Extract request IDs** from each JSON line. Lines without a valid ID are kept as
    *unattributed* evidence, not discarded.
 3. **Compare with the baseline**: the same error-line query for the hour before the window
    (`BASELINE_WINDOW`, fetched in the same concurrent batch, so no added latency). Per service
    and signature: **new** (absent before), **surge** (≥ 3× the earlier rate, smoothed by +1 so
    one earlier hit cannot make everything a surge) or **known** (the service's usual rate: its
-   background). A truncated baseline's rate is computed over the time its lines cover. A
+   background). A truncated baseline is sampled and weighted the same way as the window. A
    service whose baseline fetch failed gets no novelty and falls back to the in-window signals;
    the baseline never fails an investigation.
 4. **Compute time signals** over the window, cut into 20 equal slices:
@@ -508,7 +523,9 @@ stateDiagram-v2
 | **Fencing token** | Each claim issues a new `lease_token`; completion and failure are `UPDATE … WHERE lease_token = $t`. A worker that stalled past its lease and was replaced cannot overwrite the new owner's result. |
 | **Attempts counted at claim** | A job that crashes the process every time still stops after `WORKER_MAX_ATTEMPTS`. |
 | **Permanent errors** | Any error exposing `Permanent() bool` = true (bad API key, exhausted daily quota, blocked content) fails the incident immediately instead of burning retries. |
-| **Graceful shutdown** | Stop accepting HTTP, let in-flight jobs finish within `WORKER_SHUTDOWN_GRACE`, abandon the rest without recording a failure (shutdown is not the job's fault); the reaper requeues them. |
+| **Graceful shutdown** | Stop accepting HTTP, let in-flight jobs finish within `WORKER_SHUTDOWN_GRACE`, then **release** the rest: a fenced update makes them runnable at once and does not count the interrupted attempt (shutdown is not the job's fault). Another replica picks them up immediately instead of after the lease expires. A crash cannot release; the reaper requeues those and the attempt stays counted. |
+| **Unstorable text** | Postgres `text`/`jsonb` reject the NUL character. Log lines and model output can contain it, which made a result impossible to save: the job spent its LLM calls on every attempt and then failed. NUL is removed at the storage boundary (an escaped backslash followed by `u0000` is left alone). |
+| **Migrations under a lock** | Every replica migrates at startup. A Postgres session advisory lock (goose's session locker) makes them take turns; without it, a rollout that adds a migration fails on all but one replica (reproduced in a test). |
 | **Database clock only** | All lease and retry times use `now()` in Postgres, so app servers with skewed clocks agree. |
 
 **Why Postgres and not a message broker:** the job's state (status, attempts, errors, result)
@@ -535,8 +552,10 @@ ideas) or a broker with an outbox would be the next step; see §9.
 | Worker crash or kill mid-job | Lease expires, reaper requeues, another worker completes; exactly one report | e2e (`TestRestartMidJob`) + repository fencing test |
 | Stalled worker returns late | Fenced: its write matches zero rows and is discarded | `internal/repository` |
 | Database unreachable | `/ready` returns 503 within 2 s; `/health` stays 200; workers log and keep polling | e2e |
-| Process shutdown | Intake stops, in-flight jobs get a grace period, then are abandoned for the reaper | `internal/worker` + manual check in Docker |
-| Malicious log content | Quoted and escaped in the prompt; secrets redacted | `investigation` (injection + redaction tests) |
+| Process shutdown | Intake stops, in-flight jobs get a grace period, then are released for immediate re-claim | `internal/worker`, `internal/repository`, e2e restart test |
+| NUL character in a log line or model answer | Removed before storage; the result is saved | `internal/repository` |
+| Replicas start together with a new migration | Advisory lock; they migrate one at a time | `internal/repository` |
+| Malicious log content | Values, keys and levels quoted and escaped in the prompt (keys and levels stay bare only if they are plain identifiers); secrets redacted, including in the stored coverage record | `investigation` (injection + redaction tests) |
 
 ---
 
@@ -603,8 +622,8 @@ the same as page 1 and concurrent inserts never shift pages.
 
 The MVP runs as one process, but nothing in its design assumes that. This section describes how
 each part scales, what limits it, and what to change when a limit is reached. None of the
-thresholds below are measured yet; load testing is planned once the functional requirements are
-settled.
+thresholds below are load-tested. Two micro-benchmarks are measured (queue claim + complete,
+and fetch concurrency; see `PROGRESS.md` → Benchmarks); full load testing is still planned.
 
 ### 9.1 What already scales horizontally
 
@@ -613,7 +632,7 @@ settled.
 | API | Run N replicas behind a load balancer | Stateless; all state in Postgres |
 | Workers | Every replica runs a pool; add replicas or raise `WORKER_CONCURRENCY` | `SKIP LOCKED` claims; fencing makes duplicate work harmless |
 | Reaper | Runs in every replica | Batched `SKIP LOCKED`; idempotent |
-| Shutdown / deploys | Rolling restarts | Abandoned jobs are requeued by lease expiry |
+| Shutdown / deploys | Rolling restarts | Unfinished jobs are released at shutdown; migrations run under an advisory lock |
 
 API and workers can also be split into separate deployments from the same binary (scale intake
 and processing independently), which only needs a flag to disable one side.
