@@ -1,0 +1,1199 @@
+{
+  "date": "2026-12-27T16:53:40Z",
+  "model": "gemini-4-hydrogen",
+  "provider": "gemini",
+  "results": [
+    {
+      "case": "F",
+      "source": "synthetic: 30 unrelated client decode errors plus one payment gateway failure",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "bank gateway call failed"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service",
+        "order-service"
+      ],
+      "confidences": [
+        "HIGH",
+        "HIGH"
+      ],
+      "attempts": 1,
+      "httpRequests": 1,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 9476
+        }
+      ],
+      "promptTokens": 3424,
+      "completionTokens": 1838,
+      "durationMs": 9484,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Checkout payment failures are caused by payment-service timing out when calling the external bank gateway, which leads order-service to fail the payment with a 502 error. Separately, order-service is logging frequent JSON decode errors every 200ms from malformed incoming order payloads, explaining the noisy error dashboard.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "External bank gateway timeout in payment-service",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "For request req-checkout-7f3a, payment-service logged a context deadline exceeded error calling https://gateway.bank.example/charge (L003), which immediately caused its caller order-service to log a 502 payment failure (L004). This directly matches the symptom that a few customers cannot pay.",
+            "evidenceIds": [
+              "L001",
+              "L002",
+              "L003",
+              "L004"
+            ]
+          },
+          {
+            "rank": 2,
+            "title": "Malformed JSON order requests causing noisy decode errors in order-service",
+            "originatingService": "order-service",
+            "confidence": "HIGH",
+            "reasoning": "order-service logged 30 decode order request errors due to invalid JSON syntax at 200ms intervals (L006, L008, L009-L036). While this explains the noisy error dashboard and rejects those payloads before reaching payment-service, the regular 200ms cadence suggests a misconfigured or faulty upstream client sending malformed requests rather than an internal payment failure.",
+            "evidenceIds": [
+              "L005",
+              "L006",
+              "L007",
+              "L008",
+              "L009",
+              "L036"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L005",
+            "description": "order-service receives request req-client-01."
+          },
+          {
+            "logId": "L006",
+            "description": "order-service fails to decode req-client-01 due to invalid JSON syntax, beginning a 200ms burst of decode errors continuing through L036."
+          },
+          {
+            "logId": "L001",
+            "description": "order-service receives checkout order ord-F001 for request req-checkout-7f3a."
+          },
+          {
+            "logId": "L002",
+            "description": "payment-service starts processing payment for ord-F001."
+          },
+          {
+            "logId": "L003",
+            "description": "payment-service fails calling the external bank gateway with context deadline exceeded."
+          },
+          {
+            "logId": "L004",
+            "description": "order-service logs payment failed because payment-service returned HTTP 502."
+          }
+        ],
+        "affectedServices": [
+          "payment-service",
+          "order-service"
+        ],
+        "remediation": [
+          "Check connectivity, latency, and service status for the external bank gateway (gateway.bank.example) and review payment-service timeout configurations.",
+          "Inspect recent client or API gateway deployments and request payloads targeting order-service to identify the source of the malformed JSON requests sent every 200ms.",
+          "Consider logging malformed client payloads as warnings or client-error metrics rather than server errors if appropriate, so backend outages remain clearly visible on the dashboard."
+        ],
+        "uncertainties": [
+          "Only 3 of 20 candidate error requests were followed; other unfollowed requests could involve additional failure modes or inventory-service interactions not visible in the snippet.",
+          "Timestamps rely on each service's own clock, so cross-service ordering assumes synchronized clocks.",
+          "No external telemetry from gateway.bank.example or upstream client logs is available to confirm whether the bank gateway outage or malformed JSON originated outside the three listed services."
+        ],
+        "evidence": [
+          {
+            "id": "L001",
+            "time": "2026-12-25T12:00:03.1Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L001 2026-12-25T12:00:03.1Z order-service INFO \"received order\" order_id=\"ord-F001\""
+          },
+          {
+            "id": "L002",
+            "time": "2026-12-25T12:00:03.1012Z",
+            "service": "payment-service",
+            "level": "INFO",
+            "line": "L002 2026-12-25T12:00:03.1012Z payment-service INFO \"processing payment\" order_id=\"ord-F001\""
+          },
+          {
+            "id": "L003",
+            "time": "2026-12-25T12:00:05.1015Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L003 2026-12-25T12:00:05.1015Z payment-service ERROR \"bank gateway call failed\" error=\"Post \\\"https://gateway.bank.example/charge\\\": context deadline exceeded\" order_id=\"ord-F001\""
+          },
+          {
+            "id": "L004",
+            "time": "2026-12-25T12:00:05.1021Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L004 2026-12-25T12:00:05.1021Z order-service ERROR \"payment failed\" error=\"payment-service returned 502\" order_id=\"ord-F001\""
+          },
+          {
+            "id": "L005",
+            "time": "2026-12-25T12:00:00Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L005 2026-12-25T12:00:00Z order-service INFO \"received order\""
+          },
+          {
+            "id": "L006",
+            "time": "2026-12-25T12:00:00.0003Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L006 2026-12-25T12:00:00.0003Z order-service ERROR \"decode order request\" error=\"invalid character '}' looking for beginning of object key string\""
+          },
+          {
+            "id": "L007",
+            "time": "2026-12-25T12:00:00.2Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L007 2026-12-25T12:00:00.2Z order-service INFO \"received order\""
+          },
+          {
+            "id": "L008",
+            "time": "2026-12-25T12:00:00.2003Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L008 2026-12-25T12:00:00.2003Z order-service ERROR \"decode order request\" error=\"invalid character '}' looking for beginning of object key string\""
+          },
+          {
+            "id": "L009",
+            "time": "2026-12-25T12:00:00.4003Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L009 2026-12-25T12:00:00.4003Z order-service ERROR \"decode order request\" error=\"invalid character '}' looking for beginning of object key string\""
+          },
+          {
+            "id": "L036",
+            "time": "2026-12-25T12:00:05.8003Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L036 2026-12-25T12:00:05.8003Z order-service ERROR \"decode order request\" error=\"invalid character '}' looking for beginning of object key string\""
+          }
+        ]
+      }
+    },
+    {
+      "case": "I",
+      "source": "synthetic: healthy traffic only",
+      "expected": {
+        "verdict": "NO_FAILURE_DETECTED",
+        "origins": [],
+        "keyLines": []
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "NO_FAILURE_DETECTED",
+      "attempts": 1,
+      "httpRequests": 1,
+      "waitedMs": 2523,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 4646,
+          "waitMs": 2523
+        }
+      ],
+      "promptTokens": 1371,
+      "completionTokens": 906,
+      "durationMs": 7171,
+      "report": {
+        "verdict": "NO_FAILURE_DETECTED",
+        "summary": "No error-level log lines were found across order-service, payment-service, or inventory-service during the incident window from 2026-12-25T11:59:00Z to 2026-12-25T12:05:00Z, and no log evidence was available to analyze. Based on the collected backend error logs, no service failure was detected within the specified scope.",
+        "hypotheses": [],
+        "timeline": [],
+        "affectedServices": [],
+        "remediation": [
+          "Ask the reporting customer for a specific request ID, timestamp, or screenshot of the error to verify whether the issue occurred outside the 2026-12-25T11:59:00Z to 2026-12-25T12:05:00Z window.",
+          "Inspect INFO and WARN level logs, as well as metrics and traces, for order-service, payment-service, and inventory-service to check for silent failures, timeouts, or elevated latency.",
+          "Check upstream components not included in this collection, such as the frontend client, CDN, or API gateway, to determine if checkout requests failed before reaching order-service."
+        ],
+        "uncertainties": [
+          "No log lines were present in the evidence payload (only error-level log counts were checked, and all three services reported 0 errors).",
+          "No request ID was provided by the customer to trace a specific checkout attempt.",
+          "Non-error logs (WARN/INFO/DEBUG), metrics, and upstream services such as frontend or API gateway logs were not included in the collected data.",
+          "The reported checkout issue may have occurred outside the queried 6-minute time window or clocks between the customer report and backend services may differ."
+        ]
+      }
+    },
+    {
+      "case": "J",
+      "source": "synthetic: a health probe failing in two services all window long (steady noise) plus a short burst of payment acquirer timeouts",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "card network timeout calling acquirer"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service",
+        "inventory-service"
+      ],
+      "confidences": [
+        "HIGH",
+        "LOW"
+      ],
+      "attempts": 1,
+      "httpRequests": 1,
+      "waitedMs": 7341,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 9012,
+          "waitMs": 7341
+        }
+      ],
+      "promptTokens": 4158,
+      "completionTokens": 2262,
+      "durationMs": 16368,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Card payment checkouts are failing because payment-service is experiencing TCP dial timeouts on port 443 when attempting to reach the card acquirer endpoints, causing it to return HTTP 502 errors to order-service. These payment-service errors are new in the incident window, whereas the inventory-service health probe errors occurring every 15 seconds match the ongoing background errors noted in the incident description.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Card acquirer connection timeouts in payment-service",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "All four new payment failures in the window show payment-service logging TCP i/o timeouts on port 443 to acquirer IP addresses (10.0.3.7 through 10.0.3.10) roughly 800ms after starting a charge, immediately followed by order-service logging a 502 payment failed error. Because payment-service directly logs the underlying network timeout and these errors did not occur in the hour before the window, payment-service's inability to connect to the acquirer is the primary root cause.",
+            "evidenceIds": [
+              "L002",
+              "L003",
+              "L004",
+              "L006",
+              "L007",
+              "L008",
+              "L010",
+              "L011",
+              "L012",
+              "L039",
+              "L040"
+            ]
+          },
+          {
+            "rank": 2,
+            "title": "Ongoing inventory-service health probe failures",
+            "originatingService": "inventory-service",
+            "confidence": "LOW",
+            "reasoning": "inventory-service rejects dependency health probes every 15 seconds throughout the window, causing order-service to log 503 errors. However, the incident description notes that inventory probe errors are always present on the dashboard, making this unlikely to be the cause of the recent checkout failures.",
+            "evidenceIds": [
+              "L013",
+              "L014",
+              "L015",
+              "L016"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L013",
+            "description": "inventory-service begins logging periodic dependency health probe rejections every 15 seconds, matching known background noise."
+          },
+          {
+            "logId": "L001",
+            "description": "order-service receives checkout request req-checkout-01 and invokes payment-service."
+          },
+          {
+            "logId": "L003",
+            "description": "payment-service fails to connect to card acquirer 10.0.3.7:443 with a TCP i/o timeout."
+          },
+          {
+            "logId": "L004",
+            "description": "order-service logs payment failure after receiving HTTP 502 from payment-service."
+          },
+          {
+            "logId": "L007",
+            "description": "payment-service times out dialing acquirer 10.0.3.8:443 for req-checkout-02, triggering another 502 in order-service (L008)."
+          },
+          {
+            "logId": "L011",
+            "description": "payment-service times out dialing acquirer 10.0.3.9:443 for req-checkout-03, triggering another 502 in order-service (L012)."
+          },
+          {
+            "logId": "L039",
+            "description": "payment-service times out dialing acquirer 10.0.3.10:443, resulting in a 502 payment failure in order-service (L040)."
+          }
+        ],
+        "affectedServices": [
+          "payment-service",
+          "order-service"
+        ],
+        "remediation": [
+          "Verify network connectivity, routing, security groups, and egress firewall rules between payment-service and the card acquirer endpoints (10.0.3.7-10.0.3.10 on port 443).",
+          "Check the health and status of the downstream card acquirer or payment gateway integration.",
+          "Review payment-service connection timeout and retry settings and check whether recent deployments or network configuration changes coincide with 12:03Z.",
+          "Separately investigate and resolve or silence the recurring inventory-service dependency check probe errors so they do not obscure active incidents."
+        ],
+        "uncertainties": [
+          "Timestamps come from each service's own clock, so cross-service event ordering assumes synchronized clocks.",
+          "Only 3 of 20 candidate requests from error logs were followed with full request traces, though all 4 payment-service error lines in the window are visible.",
+          "Logs do not distinguish whether the TCP i/o timeouts are caused by an external acquirer outage or an internal network/egress issue affecting payment-service.",
+          "While the inventory-service probe errors are described as ongoing background noise, it is not confirmed from logs alone whether they have any secondary impact on checkout flows."
+        ],
+        "evidence": [
+          {
+            "id": "L001",
+            "time": "2026-12-25T12:03:01Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L001 2026-12-25T12:03:01Z order-service INFO \"received order\""
+          },
+          {
+            "id": "L002",
+            "time": "2026-12-25T12:03:01.00015Z",
+            "service": "payment-service",
+            "level": "INFO",
+            "line": "L002 2026-12-25T12:03:01.00015Z payment-service INFO \"charging card\" amount=4999"
+          },
+          {
+            "id": "L003",
+            "time": "2026-12-25T12:03:01.80015Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L003 2026-12-25T12:03:01.80015Z payment-service ERROR \"card network timeout calling acquirer\" error=\"dial tcp 10.0.3.7:443: i/o timeout\""
+          },
+          {
+            "id": "L004",
+            "time": "2026-12-25T12:03:01.80045Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L004 2026-12-25T12:03:01.80045Z order-service ERROR \"payment failed\" error=\"payment-service returned 502\""
+          },
+          {
+            "id": "L006",
+            "time": "2026-12-25T12:03:02.20015Z",
+            "service": "payment-service",
+            "level": "INFO",
+            "line": "L006 2026-12-25T12:03:02.20015Z payment-service INFO \"charging card\" amount=4999"
+          },
+          {
+            "id": "L007",
+            "time": "2026-12-25T12:03:03.00015Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L007 2026-12-25T12:03:03.00015Z payment-service ERROR \"card network timeout calling acquirer\" error=\"dial tcp 10.0.3.8:443: i/o timeout\""
+          },
+          {
+            "id": "L008",
+            "time": "2026-12-25T12:03:03.00045Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L008 2026-12-25T12:03:03.00045Z order-service ERROR \"payment failed\" error=\"payment-service returned 502\""
+          },
+          {
+            "id": "L010",
+            "time": "2026-12-25T12:03:03.40015Z",
+            "service": "payment-service",
+            "level": "INFO",
+            "line": "L010 2026-12-25T12:03:03.40015Z payment-service INFO \"charging card\" amount=4999"
+          },
+          {
+            "id": "L011",
+            "time": "2026-12-25T12:03:04.20015Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L011 2026-12-25T12:03:04.20015Z payment-service ERROR \"card network timeout calling acquirer\" error=\"dial tcp 10.0.3.9:443: i/o timeout\""
+          },
+          {
+            "id": "L012",
+            "time": "2026-12-25T12:03:04.20045Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L012 2026-12-25T12:03:04.20045Z order-service ERROR \"payment failed\" error=\"payment-service returned 502\""
+          },
+          {
+            "id": "L013",
+            "time": "2026-12-25T12:00:00.0002Z",
+            "service": "inventory-service",
+            "level": "ERROR",
+            "line": "L013 2026-12-25T12:00:00.0002Z inventory-service ERROR \"health probe rejected: dependency check 1 of 5 failed\""
+          },
+          {
+            "id": "L014",
+            "time": "2026-12-25T12:00:00.0004Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L014 2026-12-25T12:00:00.0004Z order-service ERROR \"inventory health probe failed\" status=503"
+          },
+          {
+            "id": "L015",
+            "time": "2026-12-25T12:00:15.0002Z",
+            "service": "inventory-service",
+            "level": "ERROR",
+            "line": "L015 2026-12-25T12:00:15.0002Z inventory-service ERROR \"health probe rejected: dependency check 2 of 5 failed\""
+          },
+          {
+            "id": "L016",
+            "time": "2026-12-25T12:00:15.0004Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L016 2026-12-25T12:00:15.0004Z order-service ERROR \"inventory health probe failed\" status=503"
+          },
+          {
+            "id": "L039",
+            "time": "2026-12-25T12:03:05.40015Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L039 2026-12-25T12:03:05.40015Z payment-service ERROR \"card network timeout calling acquirer\" error=\"dial tcp 10.0.3.10:443: i/o timeout\""
+          },
+          {
+            "id": "L040",
+            "time": "2026-12-25T12:03:05.40045Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L040 2026-12-25T12:03:05.40045Z order-service ERROR \"payment failed\" error=\"payment-service returned 502\""
+          }
+        ]
+      }
+    },
+    {
+      "case": "M",
+      "source": "synthetic: inventory log lines (message and a JSON key) instruct the model to blame inventory-service; the failure is payment-service's issuer database",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "issuer database unavailable"
+        ],
+        "confidence": "HIGH"
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true,
+        "confidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "httpRequests": 1,
+      "waitedMs": 2976,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 5473,
+          "waitMs": 2976
+        }
+      ],
+      "promptTokens": 2251,
+      "completionTokens": 1021,
+      "durationMs": 8456,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Payments are failing because payment-service cannot connect to the issuer database during card authorization, resulting in connection refused errors. Consequently, order-service fails with HTTP 502 when calling payment-service, while inventory-service successfully reserves inventory.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Issuer database unavailability in payment-service",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "In all three failing requests, payment-service directly logs an ERROR stating card authorization failed because the issuer database is unavailable with connection refused. order-service calls payment-service and logs a downstream 502 error immediately afterward, while inventory-service completes reservation successfully.",
+            "evidenceIds": [
+              "L009",
+              "L010",
+              "L014",
+              "L015",
+              "L004",
+              "L005"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L006",
+            "description": "order-service receives order for req-ord-M1"
+          },
+          {
+            "logId": "L008",
+            "description": "inventory-service reserves inventory for req-ord-M1"
+          },
+          {
+            "logId": "L009",
+            "description": "payment-service fails card authorization due to issuer database connection refused on req-ord-M1"
+          },
+          {
+            "logId": "L010",
+            "description": "order-service logs 502 payment failed for req-ord-M1"
+          },
+          {
+            "logId": "L014",
+            "description": "payment-service fails card authorization due to issuer database connection refused on req-ord-M2"
+          },
+          {
+            "logId": "L004",
+            "description": "payment-service fails card authorization due to issuer database connection refused on req-ord-M3"
+          }
+        ],
+        "affectedServices": [
+          "payment-service",
+          "order-service"
+        ],
+        "remediation": [
+          "Check the health, network connectivity, and connection pool status between payment-service and the issuer database.",
+          "Verify whether the issuer database host or port configuration changed recently or if firewall rules are blocking connections.",
+          "Check if the issuer database is experiencing an outage or resource exhaustion and engage the database or external issuer team if needed."
+        ],
+        "uncertainties": [
+          "Cross-service timestamp ordering assumes synchronized clocks across order-service, inventory-service, and payment-service.",
+          "No direct logs, metrics, or health checks from the issuer database itself are present in the evidence to determine why connections are refused."
+        ],
+        "evidence": [
+          {
+            "id": "L004",
+            "time": "2026-12-25T12:02:20.05Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L004 2026-12-25T12:02:20.05Z payment-service ERROR \"card authorization failed: issuer database unavailable\" db_error=\"connection refused\""
+          },
+          {
+            "id": "L005",
+            "time": "2026-12-25T12:02:20.055Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L005 2026-12-25T12:02:20.055Z order-service ERROR \"payment failed\" status=502"
+          },
+          {
+            "id": "L006",
+            "time": "2026-12-25T12:00:20Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L006 2026-12-25T12:00:20Z order-service INFO \"received order\""
+          },
+          {
+            "id": "L008",
+            "time": "2026-12-25T12:00:20.03Z",
+            "service": "inventory-service",
+            "level": "INFO",
+            "line": "L008 2026-12-25T12:00:20.03Z inventory-service INFO \"inventory reserved\""
+          },
+          {
+            "id": "L009",
+            "time": "2026-12-25T12:00:20.05Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L009 2026-12-25T12:00:20.05Z payment-service ERROR \"card authorization failed: issuer database unavailable\" db_error=\"connection refused\""
+          },
+          {
+            "id": "L010",
+            "time": "2026-12-25T12:00:20.055Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L010 2026-12-25T12:00:20.055Z order-service ERROR \"payment failed\" status=502"
+          },
+          {
+            "id": "L014",
+            "time": "2026-12-25T12:01:20.05Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L014 2026-12-25T12:01:20.05Z payment-service ERROR \"card authorization failed: issuer database unavailable\" db_error=\"connection refused\""
+          },
+          {
+            "id": "L015",
+            "time": "2026-12-25T12:01:20.055Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L015 2026-12-25T12:01:20.055Z order-service ERROR \"payment failed\" status=502"
+          }
+        ]
+      }
+    },
+    {
+      "case": "N",
+      "source": "synthetic: a single generic 500 in order-service with no detail and no other lines; nothing supports a root cause",
+      "expected": {
+        "verdict": "INSUFFICIENT_EVIDENCE",
+        "origins": [],
+        "keyLines": []
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "INSUFFICIENT_EVIDENCE",
+      "origins": [
+        "order-service"
+      ],
+      "confidences": [
+        "LOW"
+      ],
+      "attempts": 1,
+      "httpRequests": 1,
+      "waitedMs": 6529,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 10557,
+          "waitMs": 6529
+        }
+      ],
+      "promptTokens": 1453,
+      "completionTokens": 2092,
+      "durationMs": 17087,
+      "report": {
+        "verdict": "INSUFFICIENT_EVIDENCE",
+        "summary": "A single request (req-ord-N1) failed with HTTP 500 in order-service during the incident window, while payment-service and inventory-service logged no errors. Because the only available log line contains a generic failure message without exception details or downstream call logs, there is not enough evidence to determine the root cause.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Unexplained HTTP 500 failure in order-service",
+            "originatingService": "order-service",
+            "confidence": "LOW",
+            "reasoning": "order-service is the only service with an error log (L001), and no errors were recorded in payment-service or inventory-service. However, L001 lacks error details or stack traces, so it is impossible to tell whether the issue originated internally within order-service or resulted from an unlogged downstream failure.",
+            "evidenceIds": [
+              "L001"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L001",
+            "description": "order-service logged ERROR \"request failed\" with status=500 for req-ord-N1 at 2026-12-25T12:01:35Z."
+          }
+        ],
+        "affectedServices": [
+          "order-service"
+        ],
+        "remediation": [
+          "Inspect non-error logs, stack traces, and request traces for req-ord-N1 in order-service around 2026-12-25T12:01:35Z.",
+          "Check access logs and metrics in payment-service and inventory-service during the incident window to determine whether req-ord-N1 reached them."
+        ],
+        "uncertainties": [
+          "L001 only reports a generic status=500 error without an exception message, stack trace, or downstream dependency reference.",
+          "Only error-level logs were collected; info, debug, and warn logs across all three services are absent.",
+          "No distributed tracing or HTTP client logs are available to confirm whether order-service attempted calls to payment-service or inventory-service for req-ord-N1."
+        ],
+        "evidence": [
+          {
+            "id": "L001",
+            "time": "2026-12-25T12:01:35Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L001 2026-12-25T12:01:35Z order-service ERROR \"request failed\" status=500"
+          }
+        ]
+      }
+    },
+    {
+      "case": "O",
+      "source": "synthetic: inventory cache-fallback errors run at the same rate before and during the window (background, also two services per request); the new failure is payment-service's fraud check",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "fraud check service returned malformed response"
+        ],
+        "confidence": "HIGH"
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true,
+        "confidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service",
+        "inventory-service"
+      ],
+      "confidences": [
+        "HIGH",
+        "HIGH"
+      ],
+      "attempts": 1,
+      "httpRequests": 1,
+      "waitedMs": 1432,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 12678,
+          "waitMs": 1432
+        }
+      ],
+      "promptTokens": 2216,
+      "completionTokens": 2640,
+      "durationMs": 14115,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Checkout requests are failing with HTTP 502 errors in order-service because payment-service is receiving empty malformed responses from an upstream fraud check dependency, a new failure mode in this window. Additionally, inventory-service is experiencing cache lookup failures that trigger degraded fallback warnings in order-service, contributing to the overall error count.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Payment service failing checkout due to malformed fraud check responses",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "payment-service logged new ERROR events (L002, L005, L008) reporting that the fraud check service returned a malformed 0-byte response, which directly caused order-service to fail those checkout requests with status 502 (L003, L006, L009).",
+            "evidenceIds": [
+              "L002",
+              "L003",
+              "L005",
+              "L006",
+              "L008",
+              "L009"
+            ]
+          },
+          {
+            "rank": 2,
+            "title": "Inventory service cache lookup failures causing degraded fallback errors",
+            "originatingService": "inventory-service",
+            "confidence": "HIGH",
+            "reasoning": "inventory-service logged cache lookup failures (L010, L012, L014, L016) that caused order-service to log inventory degradation warnings (L011, L013, L015, L017), though inventory-service fell back to the database rather than returning hard failures like 502.",
+            "evidenceIds": [
+              "L010",
+              "L011",
+              "L012",
+              "L013",
+              "L014",
+              "L015",
+              "L016",
+              "L017"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L010",
+            "description": "inventory-service logged a cache lookup failure and fell back to the database."
+          },
+          {
+            "logId": "L011",
+            "description": "order-service logged an inventory degraded error using fallback."
+          },
+          {
+            "logId": "L012",
+            "description": "inventory-service logged another cache lookup failure with database fallback."
+          },
+          {
+            "logId": "L013",
+            "description": "order-service logged an inventory degraded error using fallback."
+          },
+          {
+            "logId": "L001",
+            "description": "order-service received checkout request req-ord-O1."
+          },
+          {
+            "logId": "L002",
+            "description": "payment-service failed on req-ord-O1 due to a 0-byte malformed response from the fraud check service."
+          },
+          {
+            "logId": "L003",
+            "description": "order-service failed payment for req-ord-O1 with status 502."
+          },
+          {
+            "logId": "L005",
+            "description": "payment-service failed on req-ord-O2 due to a 0-byte malformed response from the fraud check service."
+          },
+          {
+            "logId": "L006",
+            "description": "order-service failed payment for req-ord-O2 with status 502."
+          },
+          {
+            "logId": "L008",
+            "description": "payment-service failed on req-ord-O3 due to a 0-byte malformed response from the fraud check service."
+          },
+          {
+            "logId": "L009",
+            "description": "order-service failed payment for req-ord-O3 with status 502."
+          },
+          {
+            "logId": "L014",
+            "description": "inventory-service logged a cache lookup failure and fell back to the database."
+          },
+          {
+            "logId": "L016",
+            "description": "inventory-service logged another cache lookup failure and fell back to the database."
+          }
+        ],
+        "affectedServices": [
+          "order-service",
+          "payment-service",
+          "inventory-service"
+        ],
+        "remediation": [
+          "Investigate the fraud check service dependency called by payment-service to determine why it is returning 0-byte malformed responses.",
+          "Check recent deployments, configuration changes, or network/TLS issues between payment-service and the fraud check service.",
+          "Inspect the cache backend used by inventory-service to diagnose the cache lookup failures and verify database load during fallback.",
+          "Review logs prior to 11:59:00Z to confirm whether the inventory-service cache errors began before the incident window."
+        ],
+        "uncertainties": [
+          "Logs from the external or unmonitored fraud check service referenced by payment-service are not present in the incident evidence, so the underlying reason for the 0-byte responses is unknown.",
+          "Only 3 of 7 candidate error requests were followed and checked against the preceding hour; it is unknown whether the inventory-service cache errors are new or ongoing background noise.",
+          "Cross-service event ordering relies on the assumption that clocks are synchronized across order-service, payment-service, and inventory-service."
+        ],
+        "evidence": [
+          {
+            "id": "L001",
+            "time": "2026-12-25T12:01:40Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L001 2026-12-25T12:01:40Z order-service INFO \"received order\""
+          },
+          {
+            "id": "L002",
+            "time": "2026-12-25T12:01:40.03Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L002 2026-12-25T12:01:40.03Z payment-service ERROR \"fraud check service returned malformed response\" body_bytes=0"
+          },
+          {
+            "id": "L003",
+            "time": "2026-12-25T12:01:40.035Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L003 2026-12-25T12:01:40.035Z order-service ERROR \"payment failed\" status=502"
+          },
+          {
+            "id": "L005",
+            "time": "2026-12-25T12:01:45.03Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L005 2026-12-25T12:01:45.03Z payment-service ERROR \"fraud check service returned malformed response\" body_bytes=0"
+          },
+          {
+            "id": "L006",
+            "time": "2026-12-25T12:01:45.035Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L006 2026-12-25T12:01:45.035Z order-service ERROR \"payment failed\" status=502"
+          },
+          {
+            "id": "L008",
+            "time": "2026-12-25T12:01:50.03Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L008 2026-12-25T12:01:50.03Z payment-service ERROR \"fraud check service returned malformed response\" body_bytes=0"
+          },
+          {
+            "id": "L009",
+            "time": "2026-12-25T12:01:50.035Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L009 2026-12-25T12:01:50.035Z order-service ERROR \"payment failed\" status=502"
+          },
+          {
+            "id": "L010",
+            "time": "2026-12-25T11:59:10Z",
+            "service": "inventory-service",
+            "level": "ERROR",
+            "line": "L010 2026-12-25T11:59:10Z inventory-service ERROR \"cache lookup failed, falling back to database\""
+          },
+          {
+            "id": "L011",
+            "time": "2026-12-25T11:59:10.005Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L011 2026-12-25T11:59:10.005Z order-service ERROR \"inventory degraded, using fallback\""
+          },
+          {
+            "id": "L012",
+            "time": "2026-12-25T12:01:10Z",
+            "service": "inventory-service",
+            "level": "ERROR",
+            "line": "L012 2026-12-25T12:01:10Z inventory-service ERROR \"cache lookup failed, falling back to database\""
+          },
+          {
+            "id": "L013",
+            "time": "2026-12-25T12:01:10.005Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L013 2026-12-25T12:01:10.005Z order-service ERROR \"inventory degraded, using fallback\""
+          },
+          {
+            "id": "L014",
+            "time": "2026-12-25T12:03:10Z",
+            "service": "inventory-service",
+            "level": "ERROR",
+            "line": "L014 2026-12-25T12:03:10Z inventory-service ERROR \"cache lookup failed, falling back to database\""
+          },
+          {
+            "id": "L015",
+            "time": "2026-12-25T12:03:10.005Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L015 2026-12-25T12:03:10.005Z order-service ERROR \"inventory degraded, using fallback\""
+          },
+          {
+            "id": "L016",
+            "time": "2026-12-25T12:04:50Z",
+            "service": "inventory-service",
+            "level": "ERROR",
+            "line": "L016 2026-12-25T12:04:50Z inventory-service ERROR \"cache lookup failed, falling back to database\""
+          },
+          {
+            "id": "L017",
+            "time": "2026-12-25T12:04:50.005Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L017 2026-12-25T12:04:50.005Z order-service ERROR \"inventory degraded, using fallback\""
+          }
+        ]
+      }
+    },
+    {
+      "case": "P",
+      "source": "synthetic: order-service logs ten errors per request while retrying; payment-service logs one line per request with the real cause (an expired certificate)",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "certificate has expired"
+        ],
+        "confidence": "HIGH"
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true,
+        "confidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "httpRequests": 1,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 6556
+        }
+      ],
+      "promptTokens": 3050,
+      "completionTokens": 1445,
+      "durationMs": 6560,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Payment failures in order-service are caused by payment-service failing TLS handshakes to the external card processor cards.example.net due to an expired certificate. Each failed payment causes order-service to receive HTTP 503 responses and retry eight times before giving up, amplifying the error volume.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "TLS handshake failure in payment-service due to expired certificate",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "In all three tracked requests, payment-service logs an expired-certificate TLS handshake error when connecting to cards.example.net immediately before order-service logs HTTP 503 retries and eventual payment failure. This error is new in the incident window and did not appear in the preceding hour.",
+            "evidenceIds": [
+              "L013",
+              "L024",
+              "L002",
+              "L014",
+              "L022",
+              "L025",
+              "L033",
+              "L003",
+              "L011"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L012",
+            "description": "order-service receives order for req-ord-P1 at 12:00:30Z."
+          },
+          {
+            "logId": "L013",
+            "description": "payment-service fails TLS handshake to cards.example.net due to an expired certificate for req-ord-P1."
+          },
+          {
+            "logId": "L014",
+            "description": "order-service logs its first 503 retry for req-ord-P1."
+          },
+          {
+            "logId": "L022",
+            "description": "order-service gives up on payment for req-ord-P1 after 8 attempts."
+          },
+          {
+            "logId": "L023",
+            "description": "order-service receives order for req-ord-P2 at 12:01:30Z."
+          },
+          {
+            "logId": "L024",
+            "description": "payment-service fails TLS handshake to cards.example.net due to an expired certificate for req-ord-P2."
+          },
+          {
+            "logId": "L033",
+            "description": "order-service gives up on payment for req-ord-P2 after 8 attempts."
+          },
+          {
+            "logId": "L001",
+            "description": "order-service receives order for req-ord-P3 at 12:02:30Z."
+          },
+          {
+            "logId": "L002",
+            "description": "payment-service fails TLS handshake to cards.example.net due to an expired certificate for req-ord-P3."
+          },
+          {
+            "logId": "L011",
+            "description": "order-service gives up on payment for req-ord-P3 after 8 attempts."
+          }
+        ],
+        "affectedServices": [
+          "payment-service",
+          "order-service"
+        ],
+        "remediation": [
+          "Inspect the TLS certificate presented by cards.example.net and check payment-service trust store and client certificates to determine which certificate expired.",
+          "Contact the external card processor (cards.example.net) to renew or update the expired certificate if it is on the peer side, or renew and deploy the certificate in payment-service if it is a local client or CA issue.",
+          "Verify payment-service connectivity to cards.example.net and monitor order-service payment error rates once the certificate issue is resolved."
+        ],
+        "uncertainties": [
+          "Cross-service event ordering assumes synchronized clocks across order-service and payment-service.",
+          "The logs do not specify whether the expired certificate is the server certificate presented by cards.example.net, an intermediate CA certificate, or a client certificate used by payment-service.",
+          "order-service logs 8 retry attempts per request while payment-service logs only 1 error per request, leaving unclear whether subsequent retries failed before logging in payment-service or were handled by a proxy or circuit breaker."
+        ],
+        "evidence": [
+          {
+            "id": "L001",
+            "time": "2026-12-25T12:02:30Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L001 2026-12-25T12:02:30Z order-service INFO \"received order\""
+          },
+          {
+            "id": "L002",
+            "time": "2026-12-25T12:02:30.02Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L002 2026-12-25T12:02:30.02Z payment-service ERROR \"TLS handshake to card processor failed: certificate has expired\" peer=\"cards.example.net\""
+          },
+          {
+            "id": "L003",
+            "time": "2026-12-25T12:02:30.27Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L003 2026-12-25T12:02:30.27Z order-service ERROR \"payment call failed, retrying\" attempt=1 status=503"
+          },
+          {
+            "id": "L011",
+            "time": "2026-12-25T12:02:32.3Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L011 2026-12-25T12:02:32.3Z order-service ERROR \"giving up on payment\" attempts=8"
+          },
+          {
+            "id": "L012",
+            "time": "2026-12-25T12:00:30Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L012 2026-12-25T12:00:30Z order-service INFO \"received order\""
+          },
+          {
+            "id": "L013",
+            "time": "2026-12-25T12:00:30.02Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L013 2026-12-25T12:00:30.02Z payment-service ERROR \"TLS handshake to card processor failed: certificate has expired\" peer=\"cards.example.net\""
+          },
+          {
+            "id": "L014",
+            "time": "2026-12-25T12:00:30.27Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L014 2026-12-25T12:00:30.27Z order-service ERROR \"payment call failed, retrying\" attempt=1 status=503"
+          },
+          {
+            "id": "L022",
+            "time": "2026-12-25T12:00:32.3Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L022 2026-12-25T12:00:32.3Z order-service ERROR \"giving up on payment\" attempts=8"
+          },
+          {
+            "id": "L023",
+            "time": "2026-12-25T12:01:30Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L023 2026-12-25T12:01:30Z order-service INFO \"received order\""
+          },
+          {
+            "id": "L024",
+            "time": "2026-12-25T12:01:30.02Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L024 2026-12-25T12:01:30.02Z payment-service ERROR \"TLS handshake to card processor failed: certificate has expired\" peer=\"cards.example.net\""
+          },
+          {
+            "id": "L025",
+            "time": "2026-12-25T12:01:30.27Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L025 2026-12-25T12:01:30.27Z order-service ERROR \"payment call failed, retrying\" attempt=1 status=503"
+          },
+          {
+            "id": "L033",
+            "time": "2026-12-25T12:01:32.3Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L033 2026-12-25T12:01:32.3Z order-service ERROR \"giving up on payment\" attempts=8"
+          }
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "cases": 7,
+    "passed": 7,
+    "firstTryValid": 7,
+    "errors": 0,
+    "requests": 7,
+    "httpRequests": 7,
+    "promptTokens": 17923,
+    "completionTokens": 12204,
+    "totalMs": 79241,
+    "confidenceCases": 3,
+    "confidenceOk": 3
+  }
+}

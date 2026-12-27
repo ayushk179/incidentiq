@@ -315,3 +315,55 @@ func TestRenderLineQuotesUnsafeKeysAndLevel(t *testing.T) {
 		t.Errorf("line contains a raw newline:\n%s", line)
 	}
 }
+
+// The model cannot see the hour before the window, so the prompt states
+// per followed request what discovery found there: new, surge or known.
+// Only IDs, services and rates; never log text. A failed baseline is said
+// to be unknown, not silently treated as "nothing new".
+func TestBaselineNotes(t *testing.T) {
+	t.Parallel()
+	corr := Correlation{Requests: []RequestTimeline{{RequestID: "r-new"}, {RequestID: "r-surge"}, {RequestID: "r-known"}, {RequestID: "r-none"}}}
+	cov := Coverage{Discovery: &DiscoverySummary{
+		Baseline: &BaselineSummary{Status: "ok"},
+		Candidates: []Candidate{
+			{RequestID: "r-new", FirstErrorService: "payment-service", FirstErrorMsg: "secret detail", Novelty: NoveltyNew},
+			{RequestID: "r-surge", FirstErrorService: "inventory-service", Novelty: NoveltySurge, WindowPerHour: 120, BaselinePerHour: 4},
+			{RequestID: "r-known", FirstErrorService: "order-service", Novelty: NoveltyKnown, WindowPerHour: 30, BaselinePerHour: 29},
+			{RequestID: "r-none", FirstErrorService: "order-service"},
+		},
+	}}
+	got := strings.Join(baselineNotes(corr, cov), "\n")
+	for _, want := range []string{
+		`Request "r-new": its first error (in payment-service) did not occur in the hour before the window: new.`,
+		`Request "r-surge": its first error (in inventory-service) occurred about 120 times an hour in the window against 4 before: a surge.`,
+		`Request "r-known": its first error (in order-service) occurred at a similar rate before the window (about 30 against 29 an hour): likely ongoing background`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("notes lack %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "r-none") || strings.Contains(got, "secret detail") {
+		t.Errorf("notes mention a request without novelty or log text:\n%s", got)
+	}
+
+	cov.Discovery.Baseline.Status = "failed"
+	if got := baselineNotes(corr, cov); len(got) != 1 || !strings.Contains(got[0], "unknown") {
+		t.Errorf("failed baseline: %v, want one note saying novelty is unknown", got)
+	}
+	cov.Discovery.Baseline.Status = "off"
+	if got := baselineNotes(corr, cov); len(got) != 0 {
+		t.Errorf("baseline off: %v, want no notes", got)
+	}
+}
+
+// A sampled service is not "missing later lines": it was sampled across
+// the window. The note must say which.
+func TestCoverageNoteForSampledService(t *testing.T) {
+	t.Parallel()
+	inc := &model.Incident{Services: []string{"svc"}}
+	cov := Coverage{ErrorFetches: []FetchCoverage{{Service: "svc", Truncated: true, SampledSlices: 10}}}
+	got := strings.Join(coverageNotes(inc, Correlation{}, cov, ContextStats{}), "\n")
+	if !strings.Contains(got, "sampled evenly across the window") || strings.Contains(got, "later lines are missing") {
+		t.Errorf("notes:\n%s", got)
+	}
+}

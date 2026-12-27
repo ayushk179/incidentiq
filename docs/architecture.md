@@ -446,8 +446,11 @@ cost and quality are controlled.
    escaped, so a log line cannot close the `<evidence>` block or start a fake line, and the
    system prompt instructs the model to treat evidence as data and never follow it.
 5. **Coverage notes.** The prompt states facts the model cannot infer from lines alone: error
-   counts per service (including zero), failed or truncated queries, how many requests were
-   followed, that secrets were redacted, and the clock-sync assumption. Without the zero
+   counts per service (including zero), failed, truncated or sampled queries, how many
+   requests were followed, for each followed request whether its first error was **new**,
+   **surging** or already **known** before the window (from the discovery baseline; request
+   IDs, services and rates only, never log text), that secrets were redacted, and the
+   clock-sync assumption. Without the zero
    counts, an empty evidence block is ambiguous ("nothing wrong" vs "nothing collected"),
    which the evaluation harness caught.
 
@@ -733,12 +736,17 @@ the first limit. When it is:
 | Repository integration tests (testcontainers Postgres) | Queue SQL: claims, fencing, reaping, pagination, retries |
 | End-to-end failure tests (`cmd/api/app_test.go`) | Production wiring against real Postgres and fake log store / LLM over HTTP: each failure ends in the right state, with the right number of attempts and calls |
 | Live tests (opt-in) | Real Loki and real Gemini behaviour (`LOKI_LIVE_URL`, `GEMINI_LIVE=1`) |
-| Evaluation harness (`cmd/eval`) | Answer quality: recorded and synthetic incidents with expected verdict, origin services and key evidence; deterministic scoring; per-case prompts and raw answers saved for review |
+| Evaluation harness (`cmd/eval`) | Answer quality: recorded and synthetic incidents with expected verdict, origin services and key evidence; deterministic scoring; optional expected confidence of the top hypothesis, scored separately as calibration; per-case prompts and raw answers saved for review |
 | Mutation checks (manual) | Tests fail when the behaviour they protect is deliberately broken |
 | CI (GitHub Actions) | gofmt, golangci-lint, vet, race-enabled tests including containers, image build |
 
 The evaluation harness is how model and prompt changes are judged: the same cases, the same
-scoring, results stored per run. Its current case set is small; growing it (especially with
+scoring, results stored per run. Cases A–E are recorded from the demo stack; F–P are
+synthetic and each targets one failure mode: noise storms, two failures, a misleading caller
+message (H), no failure (I), steady noise (J), a bad deploy against a baseline (K), a silent
+callee where only MEDIUM is justified (L), prompt injection in log messages and keys (M),
+evidence too thin for any root cause (N), known background errors next to a new failure (O),
+and a caller's retry storm hiding one root-cause line (P). The set is still small; growing it (especially with
 real, anonymised incidents and noisy multi-failure cases) matters more than any single prompt
 tweak. Results so far are in `PROGRESS.md` under Benchmarks.
 

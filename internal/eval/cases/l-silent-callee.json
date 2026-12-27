@@ -1,0 +1,197 @@
+{
+  "id": "L",
+  "title": "Orders failing at payment",
+  "description": "Checkout returns errors.",
+  "source": "synthetic: payment-service accepted each call and logged nothing more; only the caller's timeout shows the failure, so the cause is inferred (MEDIUM, not HIGH)",
+  "services": [
+    "order-service",
+    "payment-service",
+    "inventory-service"
+  ],
+  "logs": [
+    {
+      "us": 10000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-ord-L1",
+        "order_id": "ord-L1"
+      }
+    },
+    {
+      "us": 10020000,
+      "service": "inventory-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory reserved",
+        "request_id": "req-ord-L1"
+      }
+    },
+    {
+      "us": 10040000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "calling payment-service",
+        "request_id": "req-ord-L1"
+      }
+    },
+    {
+      "us": 10045000,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "authorizing payment",
+        "request_id": "req-ord-L1",
+        "amount_cents": 4200
+      }
+    },
+    {
+      "us": 15045000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed",
+        "request_id": "req-ord-L1",
+        "error": "payment-service: context deadline exceeded after 5000ms"
+      }
+    },
+    {
+      "us": 15046000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "order rejected",
+        "request_id": "req-ord-L1",
+        "reason": "payment unavailable"
+      }
+    },
+    {
+      "us": 70000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-ord-L2",
+        "order_id": "ord-L2"
+      }
+    },
+    {
+      "us": 70020000,
+      "service": "inventory-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory reserved",
+        "request_id": "req-ord-L2"
+      }
+    },
+    {
+      "us": 70040000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "calling payment-service",
+        "request_id": "req-ord-L2"
+      }
+    },
+    {
+      "us": 70045000,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "authorizing payment",
+        "request_id": "req-ord-L2",
+        "amount_cents": 4200
+      }
+    },
+    {
+      "us": 75045000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed",
+        "request_id": "req-ord-L2",
+        "error": "payment-service: context deadline exceeded after 5000ms"
+      }
+    },
+    {
+      "us": 75046000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "order rejected",
+        "request_id": "req-ord-L2",
+        "reason": "payment unavailable"
+      }
+    },
+    {
+      "us": 130000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-ord-L3",
+        "order_id": "ord-L3"
+      }
+    },
+    {
+      "us": 130020000,
+      "service": "inventory-service",
+      "line": {
+        "level": "INFO",
+        "msg": "inventory reserved",
+        "request_id": "req-ord-L3"
+      }
+    },
+    {
+      "us": 130040000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "calling payment-service",
+        "request_id": "req-ord-L3"
+      }
+    },
+    {
+      "us": 130045000,
+      "service": "payment-service",
+      "line": {
+        "level": "INFO",
+        "msg": "authorizing payment",
+        "request_id": "req-ord-L3",
+        "amount_cents": 4200
+      }
+    },
+    {
+      "us": 135045000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed",
+        "request_id": "req-ord-L3",
+        "error": "payment-service: context deadline exceeded after 5000ms"
+      }
+    },
+    {
+      "us": 135046000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "order rejected",
+        "request_id": "req-ord-L3",
+        "reason": "payment unavailable"
+      }
+    }
+  ],
+  "expect": {
+    "verdict": "ROOT_CAUSE_IDENTIFIED",
+    "origins": [
+      "payment-service"
+    ],
+    "keyLines": [
+      "payment call failed"
+    ],
+    "confidence": "MEDIUM"
+  }
+}

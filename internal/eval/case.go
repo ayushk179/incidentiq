@@ -49,6 +49,10 @@ type Expect struct {
 	Origins []string `json:"origins"`
 	// KeyLines: messages of root-cause lines that a hypothesis must cite.
 	KeyLines []string `json:"keyLines"`
+	// Confidence, when set, is what the top hypothesis should claim under
+	// the prompt's rule (HIGH only if the originating service's own lines
+	// show the failure). Scored separately from Pass: calibration.
+	Confidence string `json:"confidence,omitempty"`
 }
 
 // Base is when every case's logs start.

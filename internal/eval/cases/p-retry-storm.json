@@ -1,0 +1,374 @@
+{
+  "id": "P",
+  "title": "Payment errors",
+  "description": "Payment error spike.",
+  "source": "synthetic: order-service logs ten errors per request while retrying; payment-service logs one line per request with the real cause (an expired certificate)",
+  "services": [
+    "order-service",
+    "payment-service",
+    "inventory-service"
+  ],
+  "logs": [
+    {
+      "us": 30000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-ord-P1"
+      }
+    },
+    {
+      "us": 30020000,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "TLS handshake to card processor failed: certificate has expired",
+        "request_id": "req-ord-P1",
+        "peer": "cards.example.net"
+      }
+    },
+    {
+      "us": 30270000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P1",
+        "attempt": 1,
+        "status": 503
+      }
+    },
+    {
+      "us": 30520000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P1",
+        "attempt": 2,
+        "status": 503
+      }
+    },
+    {
+      "us": 30770000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P1",
+        "attempt": 3,
+        "status": 503
+      }
+    },
+    {
+      "us": 31020000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P1",
+        "attempt": 4,
+        "status": 503
+      }
+    },
+    {
+      "us": 31270000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P1",
+        "attempt": 5,
+        "status": 503
+      }
+    },
+    {
+      "us": 31520000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P1",
+        "attempt": 6,
+        "status": 503
+      }
+    },
+    {
+      "us": 31770000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P1",
+        "attempt": 7,
+        "status": 503
+      }
+    },
+    {
+      "us": 32020000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P1",
+        "attempt": 8,
+        "status": 503
+      }
+    },
+    {
+      "us": 32300000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "giving up on payment",
+        "request_id": "req-ord-P1",
+        "attempts": 8
+      }
+    },
+    {
+      "us": 90000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-ord-P2"
+      }
+    },
+    {
+      "us": 90020000,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "TLS handshake to card processor failed: certificate has expired",
+        "request_id": "req-ord-P2",
+        "peer": "cards.example.net"
+      }
+    },
+    {
+      "us": 90270000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P2",
+        "attempt": 1,
+        "status": 503
+      }
+    },
+    {
+      "us": 90520000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P2",
+        "attempt": 2,
+        "status": 503
+      }
+    },
+    {
+      "us": 90770000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P2",
+        "attempt": 3,
+        "status": 503
+      }
+    },
+    {
+      "us": 91020000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P2",
+        "attempt": 4,
+        "status": 503
+      }
+    },
+    {
+      "us": 91270000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P2",
+        "attempt": 5,
+        "status": 503
+      }
+    },
+    {
+      "us": 91520000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P2",
+        "attempt": 6,
+        "status": 503
+      }
+    },
+    {
+      "us": 91770000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P2",
+        "attempt": 7,
+        "status": 503
+      }
+    },
+    {
+      "us": 92020000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P2",
+        "attempt": 8,
+        "status": 503
+      }
+    },
+    {
+      "us": 92300000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "giving up on payment",
+        "request_id": "req-ord-P2",
+        "attempts": 8
+      }
+    },
+    {
+      "us": 150000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-ord-P3"
+      }
+    },
+    {
+      "us": 150020000,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "TLS handshake to card processor failed: certificate has expired",
+        "request_id": "req-ord-P3",
+        "peer": "cards.example.net"
+      }
+    },
+    {
+      "us": 150270000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P3",
+        "attempt": 1,
+        "status": 503
+      }
+    },
+    {
+      "us": 150520000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P3",
+        "attempt": 2,
+        "status": 503
+      }
+    },
+    {
+      "us": 150770000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P3",
+        "attempt": 3,
+        "status": 503
+      }
+    },
+    {
+      "us": 151020000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P3",
+        "attempt": 4,
+        "status": 503
+      }
+    },
+    {
+      "us": 151270000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P3",
+        "attempt": 5,
+        "status": 503
+      }
+    },
+    {
+      "us": 151520000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P3",
+        "attempt": 6,
+        "status": 503
+      }
+    },
+    {
+      "us": 151770000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P3",
+        "attempt": 7,
+        "status": 503
+      }
+    },
+    {
+      "us": 152020000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment call failed, retrying",
+        "request_id": "req-ord-P3",
+        "attempt": 8,
+        "status": 503
+      }
+    },
+    {
+      "us": 152300000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "giving up on payment",
+        "request_id": "req-ord-P3",
+        "attempts": 8
+      }
+    }
+  ],
+  "expect": {
+    "verdict": "ROOT_CAUSE_IDENTIFIED",
+    "origins": [
+      "payment-service"
+    ],
+    "keyLines": [
+      "certificate has expired"
+    ],
+    "confidence": "HIGH"
+  }
+}

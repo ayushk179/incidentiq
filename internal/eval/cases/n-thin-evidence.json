@@ -1,0 +1,28 @@
+{
+  "id": "N",
+  "title": "One failed request",
+  "description": "A customer reported an error.",
+  "source": "synthetic: a single generic 500 in order-service with no detail and no other lines; nothing supports a root cause",
+  "services": [
+    "order-service",
+    "payment-service",
+    "inventory-service"
+  ],
+  "logs": [
+    {
+      "us": 95000000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "request failed",
+        "request_id": "req-ord-N1",
+        "status": 500
+      }
+    }
+  ],
+  "expect": {
+    "verdict": "INSUFFICIENT_EVIDENCE",
+    "origins": [],
+    "keyLines": []
+  }
+}

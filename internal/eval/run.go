@@ -62,6 +62,9 @@ type Checks struct {
 	Verdict  bool `json:"verdict"`  // the expected verdict
 	Origin   bool `json:"origin"`   // the top hypotheses name the expected services
 	Evidence bool `json:"evidence"` // every key line is cited by some hypothesis
+	// Confidence: the top hypothesis claims the expected confidence; nil
+	// when the case does not set one. Not part of Pass.
+	Confidence *bool `json:"confidence,omitempty"`
 }
 
 // Options configures a run.
@@ -149,6 +152,10 @@ func score(want Expect, doc model.ReportDocument, lines []investigation.Line) Ch
 	slices.Sort(top)
 	expected := slices.Sorted(slices.Values(want.Origins))
 	ch.Origin = slices.Equal(top, expected)
+	if want.Confidence != "" {
+		ok := len(doc.Hypotheses) > 0 && string(doc.Hypotheses[0].Confidence) == want.Confidence
+		ch.Confidence = &ok
+	}
 
 	msgByID := make(map[string]string, len(lines))
 	for _, l := range lines {

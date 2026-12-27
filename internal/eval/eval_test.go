@@ -27,15 +27,16 @@ func TestLoadCases(t *testing.T) {
 			t.Errorf("case %s: source must say real: or synthetic:, got %q", c.ID, c.Source)
 		}
 	}
-	if got := strings.Join(ids, ""); got != "ABCDEFGHIJK" {
+	if got := strings.Join(ids, ""); got != "ABCDEFGHIJKLMNOP" {
 		t.Errorf("cases = %s", got)
 	}
 }
 
 // The mock is the baseline: it runs in every `go test`, so a change to the
-// pipeline that breaks a case shows up here. Its one known miss is H,
-// where the caller's error message names the wrong service: the blame rule
-// trusts the message; finding the real cause needs reasoning about timing.
+// pipeline that breaks a case shows up here. Its known misses: H, where the
+// caller's error message names the wrong service (the blame rule trusts the
+// message; the real cause needs reasoning about timing), and N, where one
+// generic error supports no root cause but the heuristic always blames one.
 func TestMockBaseline(t *testing.T) {
 	t.Parallel()
 	cases, err := LoadCases()
@@ -45,7 +46,7 @@ func TestMockBaseline(t *testing.T) {
 	results := Run(context.Background(), investigation.NewMockProvider(demoGraph), cases,
 		Options{Graph: demoGraph, Logger: slog.New(slog.DiscardHandler)})
 
-	wantFail := map[string]string{"H": "inventory-service"} // case -> what the mock blames
+	wantFail := map[string]string{"H": "inventory-service", "N": "order-service"} // case -> what the mock blames
 	for _, r := range results {
 		if r.Error != "" {
 			t.Errorf("case %s: %s", r.CaseID, r.Error)
@@ -65,7 +66,7 @@ func TestMockBaseline(t *testing.T) {
 		}
 	}
 	md := Markdown("mock", results)
-	if !strings.Contains(md, "**10/11 passed**") {
+	if !strings.Contains(md, "**14/16 passed**") || !strings.Contains(md, "Confidence as expected in **4/4** answered cases") {
 		t.Errorf("summary:\n%s", md)
 	}
 
@@ -160,5 +161,26 @@ func TestFakeLokiFilters(t *testing.T) {
 	res, _ := f.QueryRange(context.Background(), loki.Query{Service: "order-service", Start: Base, End: Base.Add(time.Second)})
 	if len(res.Entries) != 2 || !strings.Contains(res.Entries[0].Line, `"time":"2026-12-25T12:00:00Z"`) {
 		t.Errorf("window filter or time field wrong: %+v", res.Entries)
+	}
+}
+
+// Calibration is scored only when a case sets it, from the top hypothesis.
+func TestScoreConfidence(t *testing.T) {
+	t.Parallel()
+	doc := model.ReportDocument{Verdict: model.VerdictRootCauseIdentified,
+		Hypotheses: []model.Hypothesis{{OriginatingService: "p", Confidence: model.ConfidenceHigh}}}
+	tests := []struct {
+		want Expect
+		ok   *bool
+	}{
+		{Expect{Origins: []string{"p"}}, nil},
+		{Expect{Origins: []string{"p"}, Confidence: "HIGH"}, new(true)},
+		{Expect{Origins: []string{"p"}, Confidence: "MEDIUM"}, new(false)},
+	}
+	for _, tt := range tests {
+		got := score(tt.want, doc, nil).Confidence
+		if (got == nil) != (tt.ok == nil) || (got != nil && *got != *tt.ok) {
+			t.Errorf("expect %q: confidence check = %v, want %v", tt.want.Confidence, got, tt.ok)
+		}
 	}
 }

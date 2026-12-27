@@ -17,6 +17,8 @@ type Summary struct {
 	PromptTokens     int   `json:"promptTokens"`
 	CompletionTokens int   `json:"completionTokens"`
 	TotalMS          int64 `json:"totalMs"`
+	ConfidenceCases  int   `json:"confidenceCases"` // answered cases that expect a confidence
+	ConfidenceOK     int   `json:"confidenceOk"`    // of those, claimed as expected
 }
 
 func Summarize(results []Result) Summary {
@@ -28,6 +30,12 @@ func Summarize(results []Result) Summary {
 		s.TotalMS += r.DurationMS
 		if r.Pass {
 			s.Passed++
+		}
+		if r.Expected.Confidence != "" && r.Error == "" { // an errored case was never answered
+			s.ConfidenceCases++
+			if c := r.Checks.Confidence; c != nil && *c {
+				s.ConfidenceOK++
+			}
 		}
 		if r.Error != "" {
 			s.Errors++
@@ -48,8 +56,8 @@ func Summarize(results []Result) Summary {
 func Markdown(title string, results []Result) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "### %s\n\n", title)
-	b.WriteString("| Case | Source | Expected | Got (rank order) | Verdict | Origin | Evidence | Calls (HTTP) | Tokens in/out | Time (waited) | Pass |\n")
-	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("| Case | Source | Expected | Got (rank order) | Verdict | Origin | Evidence | Confidence | Calls (HTTP) | Tokens in/out | Time (waited) | Pass |\n")
+	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, r := range results {
 		got := "-"
 		if r.Error != "" {
@@ -65,6 +73,16 @@ func Markdown(title string, results []Result) string {
 		if expected == "" {
 			expected = r.Expected.Verdict
 		}
+		conf := "-"
+		if r.Expected.Confidence != "" {
+			expected += " " + r.Expected.Confidence
+		}
+		if r.Expected.Confidence != "" && r.Error == "" {
+			conf = "✗"
+			if c := r.Checks.Confidence; c != nil && *c {
+				conf = "✓"
+			}
+		}
 		source, _, _ := strings.Cut(r.Source, ":")
 		calls := fmt.Sprint(r.Attempts)
 		if r.HTTPRequests > 0 {
@@ -77,13 +95,16 @@ func Markdown(title string, results []Result) string {
 		if r.WaitedMS > 0 {
 			took += fmt.Sprintf(" (%.1fs)", float64(r.WaitedMS)/1000)
 		}
-		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
+		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
 			r.CaseID, source, expected, got, mark(r.Checks.Verdict), mark(r.Checks.Origin), mark(r.Checks.Evidence),
-			calls, tokens(r), took, passMark(r.Pass))
+			conf, calls, tokens(r), took, passMark(r.Pass))
 	}
 	s := Summarize(results)
 	fmt.Fprintf(&b, "\n**%d/%d passed**, %d valid on the first try, %d errors, %d provider calls (%d HTTP requests), %d/%d tokens in/out, %.0fs total.\n",
 		s.Passed, s.Cases, s.FirstTryValid, s.Errors, s.Requests, s.HTTPRequests, s.PromptTokens, s.CompletionTokens, float64(s.TotalMS)/1000)
+	if s.ConfidenceCases > 0 {
+		fmt.Fprintf(&b, "Confidence as expected in **%d/%d** answered cases that set one (not part of pass).\n", s.ConfidenceOK, s.ConfidenceCases)
+	}
 	return b.String()
 }
 

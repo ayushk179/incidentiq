@@ -1,0 +1,722 @@
+{
+  "id": "O",
+  "title": "Errors in checkout",
+  "description": "Error rate alert on checkout.",
+  "source": "synthetic: inventory cache-fallback errors run at the same rate before and during the window (background, also two services per request); the new failure is payment-service's fraud check",
+  "services": [
+    "order-service",
+    "payment-service",
+    "inventory-service"
+  ],
+  "logs": [
+    {
+      "us": -3600000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-00"
+      }
+    },
+    {
+      "us": -3599995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-00"
+      }
+    },
+    {
+      "us": -3480000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-01"
+      }
+    },
+    {
+      "us": -3479995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-01"
+      }
+    },
+    {
+      "us": -3360000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-02"
+      }
+    },
+    {
+      "us": -3359995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-02"
+      }
+    },
+    {
+      "us": -3240000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-03"
+      }
+    },
+    {
+      "us": -3239995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-03"
+      }
+    },
+    {
+      "us": -3120000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-04"
+      }
+    },
+    {
+      "us": -3119995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-04"
+      }
+    },
+    {
+      "us": -3000000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-05"
+      }
+    },
+    {
+      "us": -2999995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-05"
+      }
+    },
+    {
+      "us": -2880000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-06"
+      }
+    },
+    {
+      "us": -2879995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-06"
+      }
+    },
+    {
+      "us": -2760000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-07"
+      }
+    },
+    {
+      "us": -2759995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-07"
+      }
+    },
+    {
+      "us": -2640000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-08"
+      }
+    },
+    {
+      "us": -2639995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-08"
+      }
+    },
+    {
+      "us": -2520000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-09"
+      }
+    },
+    {
+      "us": -2519995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-09"
+      }
+    },
+    {
+      "us": -2400000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-10"
+      }
+    },
+    {
+      "us": -2399995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-10"
+      }
+    },
+    {
+      "us": -2280000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-11"
+      }
+    },
+    {
+      "us": -2279995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-11"
+      }
+    },
+    {
+      "us": -2160000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-12"
+      }
+    },
+    {
+      "us": -2159995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-12"
+      }
+    },
+    {
+      "us": -2040000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-13"
+      }
+    },
+    {
+      "us": -2039995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-13"
+      }
+    },
+    {
+      "us": -1920000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-14"
+      }
+    },
+    {
+      "us": -1919995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-14"
+      }
+    },
+    {
+      "us": -1800000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-15"
+      }
+    },
+    {
+      "us": -1799995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-15"
+      }
+    },
+    {
+      "us": -1680000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-16"
+      }
+    },
+    {
+      "us": -1679995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-16"
+      }
+    },
+    {
+      "us": -1560000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-17"
+      }
+    },
+    {
+      "us": -1559995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-17"
+      }
+    },
+    {
+      "us": -1440000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-18"
+      }
+    },
+    {
+      "us": -1439995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-18"
+      }
+    },
+    {
+      "us": -1320000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-19"
+      }
+    },
+    {
+      "us": -1319995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-19"
+      }
+    },
+    {
+      "us": -1200000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-20"
+      }
+    },
+    {
+      "us": -1199995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-20"
+      }
+    },
+    {
+      "us": -1080000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-21"
+      }
+    },
+    {
+      "us": -1079995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-21"
+      }
+    },
+    {
+      "us": -960000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-22"
+      }
+    },
+    {
+      "us": -959995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-22"
+      }
+    },
+    {
+      "us": -840000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-23"
+      }
+    },
+    {
+      "us": -839995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-23"
+      }
+    },
+    {
+      "us": -720000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-24"
+      }
+    },
+    {
+      "us": -719995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-24"
+      }
+    },
+    {
+      "us": -600000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-25"
+      }
+    },
+    {
+      "us": -599995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-25"
+      }
+    },
+    {
+      "us": -480000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-26"
+      }
+    },
+    {
+      "us": -479995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-26"
+      }
+    },
+    {
+      "us": -360000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-27"
+      }
+    },
+    {
+      "us": -359995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-27"
+      }
+    },
+    {
+      "us": -240000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-28"
+      }
+    },
+    {
+      "us": -239995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-28"
+      }
+    },
+    {
+      "us": -120000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-29"
+      }
+    },
+    {
+      "us": -119995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-29"
+      }
+    },
+    {
+      "us": -50000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-w0"
+      }
+    },
+    {
+      "us": -49995000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-w0"
+      }
+    },
+    {
+      "us": 70000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-w1"
+      }
+    },
+    {
+      "us": 70005000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-w1"
+      }
+    },
+    {
+      "us": 100000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-ord-O1"
+      }
+    },
+    {
+      "us": 100030000,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "fraud check service returned malformed response",
+        "request_id": "req-ord-O1",
+        "body_bytes": 0
+      }
+    },
+    {
+      "us": 100035000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-ord-O1",
+        "status": 502
+      }
+    },
+    {
+      "us": 105000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-ord-O2"
+      }
+    },
+    {
+      "us": 105030000,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "fraud check service returned malformed response",
+        "request_id": "req-ord-O2",
+        "body_bytes": 0
+      }
+    },
+    {
+      "us": 105035000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-ord-O2",
+        "status": 502
+      }
+    },
+    {
+      "us": 110000000,
+      "service": "order-service",
+      "line": {
+        "level": "INFO",
+        "msg": "received order",
+        "request_id": "req-ord-O3"
+      }
+    },
+    {
+      "us": 110030000,
+      "service": "payment-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "fraud check service returned malformed response",
+        "request_id": "req-ord-O3",
+        "body_bytes": 0
+      }
+    },
+    {
+      "us": 110035000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "payment failed",
+        "request_id": "req-ord-O3",
+        "status": 502
+      }
+    },
+    {
+      "us": 190000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-w2"
+      }
+    },
+    {
+      "us": 190005000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-w2"
+      }
+    },
+    {
+      "us": 290000000,
+      "service": "inventory-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "cache lookup failed, falling back to database",
+        "request_id": "req-bg-w3"
+      }
+    },
+    {
+      "us": 290005000,
+      "service": "order-service",
+      "line": {
+        "level": "ERROR",
+        "msg": "inventory degraded, using fallback",
+        "request_id": "req-bg-w3"
+      }
+    }
+  ],
+  "expect": {
+    "verdict": "ROOT_CAUSE_IDENTIFIED",
+    "origins": [
+      "payment-service"
+    ],
+    "keyLines": [
+      "fraud check service returned malformed response"
+    ],
+    "confidence": "HIGH"
+  }
+}
