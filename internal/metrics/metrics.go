@@ -171,11 +171,22 @@ func (m *Metrics) HTTP(route func(*http.Request) string) func(http.Handler) http
 			start := time.Now()
 			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 			next.ServeHTTP(rec, r)
-			rt := route(r)
-			m.httpRequests.WithLabelValues(rt, r.Method, strconv.Itoa(rec.status)).Inc()
-			m.httpDuration.WithLabelValues(rt, r.Method).Observe(time.Since(start).Seconds())
+			rt, method := route(r), methodLabel(r.Method)
+			m.httpRequests.WithLabelValues(rt, method, strconv.Itoa(rec.status)).Inc()
+			m.httpDuration.WithLabelValues(rt, method).Observe(time.Since(start).Seconds())
 		})
 	}
+}
+
+// methodLabel bounds the method label: any token is a valid HTTP method,
+// so a client could otherwise create series without limit.
+func methodLabel(m string) string {
+	switch m {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodOptions:
+		return m
+	}
+	return "OTHER"
 }
 
 type statusRecorder struct {

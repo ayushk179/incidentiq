@@ -22,10 +22,11 @@ var _ IncidentRepository = (*PostgresIncidentRepo)(nil)
 
 type IncidentRepository interface {
 	Create(ctx context.Context, inc *model.Incident) error
-	// CreateFromAlert inserts an alert-triggered incident, or, if one
-	// already exists for the same (AlertGroupKey, AlertStartedAt), loads
-	// that one into inc and returns created = false.
-	CreateFromAlert(ctx context.Context, inc *model.Incident) (created bool, err error)
+	// CreateFromAlert inserts an alert-triggered incident, or, if the
+	// notification continues the group's current episode, loads that one
+	// into inc and returns created = false. alertsSince is the earliest
+	// start of any alert in the notification, firing or resolved.
+	CreateFromAlert(ctx context.Context, inc *model.Incident, alertsSince time.Time) (created bool, err error)
 	Get(ctx context.Context, id uuid.UUID) (*model.Incident, error)
 	List(ctx context.Context, params ListParams) (*ListResult, error)
 	Retry(ctx context.Context, id uuid.UUID) (*model.Incident, error)
@@ -84,36 +85,75 @@ func (r *PostgresIncidentRepo) Create(ctx context.Context, inc *model.Incident) 
 	return nil
 }
 
-// CreateFromAlert relies on the partial unique index on (alert_group_key,
-// alert_started_at): ON CONFLICT DO NOTHING makes a re-sent notification
-// insert nothing (no error, no exception-driven flow), and the existing row
-// is then read back. If two deliveries race, the second INSERT waits for
-// the first to commit, then conflicts, so the SELECT always finds the row.
-func (r *PostgresIncidentRepo) CreateFromAlert(ctx context.Context, inc *model.Incident) (bool, error) {
+// CreateFromAlert inserts an alert-triggered incident, or returns the
+// group's current episode if this notification belongs to it.
+//
+// An episode is one stretch of the group firing. A notification continues
+// the latest episode of its group if it has the same start, or if any of
+// its alerts (firing or resolved; alertsSince is the earliest start) began
+// no later than the episode was last seen: those alerts were firing during
+// it. Keying on the earliest start alone breaks when the earliest alert
+// resolves while others keep firing: the start moves, and a second
+// investigation would begin for the same incident.
+//
+// A transaction-scoped advisory lock on the group key serialises
+// deliveries of one group (Grafana HA replicas, retries), so the check and
+// the insert cannot interleave. The unique index on (group, start) stays as
+// a backstop.
+func (r *PostgresIncidentRepo) CreateFromAlert(ctx context.Context, inc *model.Incident, alertsSince time.Time) (bool, error) {
 	if inc.Source != model.SourceGrafanaAlert || inc.AlertGroupKey == nil || inc.AlertStartedAt == nil {
 		return false, errors.New("repository: create from alert: source, group key and start time are required")
 	}
-	q := insertIncident + `
-		ON CONFLICT (alert_group_key, alert_started_at) WHERE source = 'grafana_alert' DO NOTHING
-		RETURNING ` + incidentCols
-	result, err := scanIncident(r.pool.QueryRow(ctx, q, insertArgs(inc)...))
-	if err == nil {
-		*inc = *result
-		return true, nil
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("repository: create from alert: begin: %w", err)
 	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return false, fmt.Errorf("repository: create incident from alert: %w", err)
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, *inc.AlertGroupKey); err != nil {
+		return false, fmt.Errorf("repository: create from alert: lock group: %w", err)
 	}
 
-	existing, err := scanIncident(r.pool.QueryRow(ctx,
-		"SELECT "+incidentCols+` FROM incidents
-		 WHERE source = 'grafana_alert' AND alert_group_key = $1 AND alert_started_at = $2`,
-		*inc.AlertGroupKey, *inc.AlertStartedAt))
-	if err != nil {
-		return false, fmt.Errorf("repository: load existing alert incident: %w", err)
+	var (
+		prevID            pgtype.UUID
+		prevStart, prevAt time.Time
+	)
+	err = tx.QueryRow(ctx, `
+		SELECT id, alert_started_at, COALESCE(alert_last_seen_at, created_at)
+		FROM incidents
+		WHERE source = 'grafana_alert' AND alert_group_key = $1
+		ORDER BY alert_started_at DESC
+		LIMIT 1`, *inc.AlertGroupKey).Scan(&prevID, &prevStart, &prevAt)
+	switch {
+	case err == nil && (prevStart.Equal(*inc.AlertStartedAt) || !alertsSince.After(prevAt)):
+		existing, err := scanIncident(tx.QueryRow(ctx, `
+			UPDATE incidents SET alert_last_seen_at = GREATEST(COALESCE(alert_last_seen_at, created_at), now())
+			WHERE id = $1
+			RETURNING `+incidentCols, prevID))
+		if err != nil {
+			return false, fmt.Errorf("repository: create from alert: touch episode: %w", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return false, fmt.Errorf("repository: create from alert: commit: %w", err)
+		}
+		*inc = *existing
+		return false, nil
+	case err != nil && !errors.Is(err, pgx.ErrNoRows):
+		return false, fmt.Errorf("repository: create from alert: latest episode: %w", err)
 	}
-	*inc = *existing
-	return false, nil
+
+	created, err := scanIncident(tx.QueryRow(ctx, insertIncident+" RETURNING "+incidentCols, insertArgs(inc)...))
+	if err != nil {
+		return false, fmt.Errorf("repository: create incident from alert: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE incidents SET alert_last_seen_at = now() WHERE id = $1`, toPgtypeUUID(created.ID)); err != nil {
+		return false, fmt.Errorf("repository: create from alert: mark seen: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("repository: create from alert: commit: %w", err)
+	}
+	*inc = *created
+	return true, nil
 }
 
 func insertArgs(inc *model.Incident) []any {

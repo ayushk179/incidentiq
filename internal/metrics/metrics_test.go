@@ -132,3 +132,20 @@ incidentiq_queue_up 0
 		t.Errorf("/metrics with the database down: %d", rec.Code)
 	}
 }
+
+// The method is client input: any token is a valid HTTP method, so an
+// unbounded set of label values would grow the series without limit.
+func TestHTTPMethodLabelIsBounded(t *testing.T) {
+	t.Parallel()
+	m := New()
+	h := m.HTTP(func(*http.Request) string { return "unmatched" })(http.NotFoundHandler())
+	for _, method := range []string{"GET", "POST", "FOO1", "FOO2", "FOO3"} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, "/", nil))
+	}
+	if n := testutil.CollectAndCount(m.httpRequests); n != 3 {
+		t.Errorf("series = %d, want 3 (GET, POST, OTHER)", n)
+	}
+	if got := testutil.ToFloat64(m.httpRequests.WithLabelValues("unmatched", "OTHER", "404")); got != 3 {
+		t.Errorf("OTHER = %v, want 3", got)
+	}
+}

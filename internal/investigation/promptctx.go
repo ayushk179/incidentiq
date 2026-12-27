@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -221,7 +222,7 @@ func quote(s string) string {
 func renderLine(l Line) string {
 	e := l.Event
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s %s %s ", l.ID, e.Time.UTC().Format(time.RFC3339Nano), e.Service, cmp.Or(e.Level, "UNKNOWN"))
+	fmt.Fprintf(&b, "%s %s %s %s ", l.ID, e.Time.UTC().Format(time.RFC3339Nano), e.Service, token(cmp.Or(e.Level, "UNKNOWN")))
 	if !e.Parsed {
 		b.WriteString("raw=" + quote(e.Raw))
 		return b.String()
@@ -229,12 +230,27 @@ func renderLine(l Line) string {
 	b.WriteString(quote(e.Msg))
 	for _, a := range e.Attrs {
 		if a.Literal {
-			b.WriteString(" " + a.Key + "=" + a.Value)
+			b.WriteString(" " + token(a.Key) + "=" + a.Value)
 		} else {
-			b.WriteString(" " + a.Key + "=" + quote(a.Value))
+			b.WriteString(" " + token(a.Key) + "=" + quote(a.Value))
 		}
 	}
 	return b.String()
+}
+
+// plainToken matches what may appear bare in a rendered line: short
+// identifiers like order_id, status.code or ERROR.
+var plainToken = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+
+// token renders a key or level from a log line. They are as untrusted as
+// the values: a JSON key can hold spaces, newlines or instructions. Plain
+// identifiers stay bare for readability; anything else is quoted, so it
+// stays inside its line and reads as data.
+func token(s string) string {
+	if plainToken.MatchString(s) {
+		return s
+	}
+	return quote(s)
 }
 
 // cutLine shortens s to at most max bytes (on a UTF-8 boundary) and marks

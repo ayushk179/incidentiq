@@ -760,8 +760,9 @@ func TestAlertWebhook(t *testing.T) {
 		t.Errorf("resolved: HTTP %d %v, want 200 skipped/resolved", code, out)
 	}
 
-	// Larger than the API's 64 KiB default is fine here (many alerts)...
-	big := notification("firing", "payment-service", started.Add(-time.Minute), strings.Repeat("x", 100<<10))
+	// Larger than the API's 64 KiB default is fine here (many alerts). It
+	// starts after the group was last seen firing: a new episode.
+	big := notification("firing", "payment-service", time.Now().Add(time.Minute), strings.Repeat("x", 100<<10))
 	if code, out := postAlert(t, a, big, ""); code != http.StatusAccepted {
 		t.Errorf("100 KiB notification: HTTP %d %v, want 202", code, out)
 	}

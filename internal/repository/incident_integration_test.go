@@ -6,6 +6,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/ayushk179/incidentiq/migrations"
+	"github.com/pressly/goose/v3"
 	"os"
 	"strings"
 	"sync"
@@ -734,7 +736,7 @@ func TestCreateFromAlertIsIdempotent(t *testing.T) {
 	started := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Minute)
 
 	first := alertIncident("{}:{alertname=\"HighErrorRate\"}", started)
-	created, err := repo.CreateFromAlert(ctx, first)
+	created, err := repo.CreateFromAlert(ctx, first, started)
 	if err != nil || !created {
 		t.Fatalf("first delivery: created=%v err=%v", created, err)
 	}
@@ -744,7 +746,7 @@ func TestCreateFromAlertIsIdempotent(t *testing.T) {
 
 	// Grafana re-sends the same firing group: same key, same episode start.
 	again := alertIncident(*first.AlertGroupKey, started)
-	created, err = repo.CreateFromAlert(ctx, again)
+	created, err = repo.CreateFromAlert(ctx, again, started)
 	if err != nil || created {
 		t.Fatalf("repeat delivery: created=%v err=%v, want existing", created, err)
 	}
@@ -754,7 +756,7 @@ func TestCreateFromAlertIsIdempotent(t *testing.T) {
 
 	// The group fires again later: a new episode, a new investigation.
 	later := alertIncident(*first.AlertGroupKey, started.Add(time.Hour))
-	if created, err := repo.CreateFromAlert(ctx, later); err != nil || !created || later.ID == first.ID {
+	if created, err := repo.CreateFromAlert(ctx, later, started.Add(time.Hour)); err != nil || !created || later.ID == first.ID {
 		t.Fatalf("new episode: created=%v err=%v", created, err)
 	}
 
@@ -793,7 +795,7 @@ func TestCreateFromAlertConcurrentDeliveries(t *testing.T) {
 	for range n {
 		wg.Go(func() {
 			inc := alertIncident("race", started)
-			ok, err := repo.CreateFromAlert(context.Background(), inc)
+			ok, err := repo.CreateFromAlert(context.Background(), inc, started)
 			if err != nil {
 				t.Errorf("CreateFromAlert: %v", err)
 				return
@@ -916,5 +918,79 @@ func TestRelease(t *testing.T) {
 	}
 	if err := repo.Release(ctx, c.ID, *c.LeaseToken); !errors.Is(err, repository.ErrLeaseLost) {
 		t.Errorf("second release: err = %v, want ErrLeaseLost", err)
+	}
+}
+
+// Alerts A and B fire in one group, A first. When A resolves and B keeps
+// firing, the group's earliest firing start moves to B's. That is still
+// the same episode: B was seen firing with it. Only an alert that starts
+// after the episode was last seen begins a new one.
+func TestCreateFromAlertEpisodeSurvivesEarliestResolving(t *testing.T) {
+	t.Parallel()
+	repo := newRepo(t)
+	ctx := context.Background()
+	key := "episode-" + uuid.NewString()
+	a := time.Now().UTC().Truncate(time.Microsecond).Add(-30 * time.Minute)
+	b := a.Add(2 * time.Minute)
+
+	first := alertIncident(key, a)
+	if created, err := repo.CreateFromAlert(ctx, first, a); err != nil || !created {
+		t.Fatalf("first: created=%v err=%v", created, err)
+	}
+	// Next notification: A has resolved and gone, B still fires.
+	next := alertIncident(key, b)
+	if created, err := repo.CreateFromAlert(ctx, next, b); err != nil || created || next.ID != first.ID {
+		t.Fatalf("after the earliest alert resolved: created=%v err=%v id=%s, want the existing %s",
+			created, err, next.ID, first.ID)
+	}
+	// The group fires again after it was last seen: a new episode.
+	c := time.Now().UTC().Truncate(time.Microsecond).Add(time.Minute)
+	later := alertIncident(key, c)
+	if created, err := repo.CreateFromAlert(ctx, later, c); err != nil || !created || later.ID == first.ID {
+		t.Fatalf("new episode: created=%v err=%v", created, err)
+	}
+}
+
+// A deploy that adds a migration starts several replicas at once, and each
+// runs migrations at startup. They must take turns: unlocked, two of them
+// apply the new migration and one fails to start. The database is first
+// brought to the version before the newest migration, as in production.
+func TestMigrationsConcurrentStartup(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	name := "mig_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+	if _, err := testPool.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testPool.Config().ConnConfig.Copy()
+	cfg.Database = name
+
+	prev := stdlib.OpenDB(*cfg)
+	p, err := goose.NewProvider(goose.DialectPostgres, prev, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := p.ListSources()
+	if _, err := p.UpTo(ctx, sources[len(sources)-2].Version); err != nil {
+		t.Fatalf("migrate to the previous version: %v", err)
+	}
+	_ = prev.Close()
+
+	const replicas = 4
+	errs := make(chan error, replicas)
+	var wg sync.WaitGroup
+	for range replicas {
+		wg.Go(func() {
+			sqlDB := stdlib.OpenDB(*cfg)
+			defer func() { _ = sqlDB.Close() }()
+			errs <- db.RunMigrations(sqlDB)
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Errorf("replica migrations: %v", err)
+		}
 	}
 }

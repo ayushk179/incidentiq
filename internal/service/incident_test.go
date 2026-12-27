@@ -23,7 +23,7 @@ var testCfg = &config.Config{
 type fakeRepo struct{}
 
 func (f *fakeRepo) Create(_ context.Context, _ *model.Incident) error { return nil }
-func (f *fakeRepo) CreateFromAlert(_ context.Context, _ *model.Incident) (bool, error) {
+func (f *fakeRepo) CreateFromAlert(_ context.Context, _ *model.Incident, _ time.Time) (bool, error) {
 	return true, nil
 }
 func (f *fakeRepo) Get(_ context.Context, _ uuid.UUID) (*model.Incident, error) {

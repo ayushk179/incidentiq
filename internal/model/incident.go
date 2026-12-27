@@ -57,8 +57,9 @@ type Incident struct {
 	UpdatedAt      time.Time  `json:"updatedAt"`
 
 	// Source is api or grafana_alert. For alerts, the group key and the
-	// earliest startsAt identify the alert episode (idempotency key), and
-	// the raw notification is kept for audit (not returned by the API).
+	// earliest firing startsAt record the alert episode (see repository
+	// CreateFromAlert for when a notification continues one), and the raw
+	// notification is kept for audit (not returned by the API).
 	Source         Source          `json:"source"`
 	AlertGroupKey  *string         `json:"alertGroupKey,omitempty"`
 	AlertStartedAt *time.Time      `json:"alertStartedAt,omitempty"`

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -155,5 +156,34 @@ func TestTruncateKeepsUTF8(t *testing.T) {
 	t.Parallel()
 	if got := truncate("héllo", 2); got != "h" {
 		t.Errorf("truncate = %q, want %q (é is 2 bytes and must not be split)", got, "h")
+	}
+}
+
+// sinceRepo records what CreateFromAlert was given.
+type sinceRepo struct {
+	fakeRepo
+	started, since time.Time
+}
+
+func (r *sinceRepo) CreateFromAlert(_ context.Context, inc *model.Incident, since time.Time) (bool, error) {
+	r.started, r.since = *inc.AlertStartedAt, since
+	return true, nil
+}
+
+// An alert that resolved in this very notification still shows when the
+// episode had begun: the repository uses it to tell a continuing episode
+// from a new one.
+func TestCreateFromAlertPassesEarliestStartOfAnyAlert(t *testing.T) {
+	t.Parallel()
+	repo := &sinceRepo{}
+	a := time.Now().UTC().Add(-20 * time.Minute).Truncate(time.Microsecond)
+	resolved := firing("checkout", a)
+	resolved.Firing = false
+	in := AlertInput{GroupKey: "g", Firing: true, Alerts: []AlertItem{resolved, firing("checkout", a.Add(2*time.Minute))}}
+	if _, err := NewIncidentService(repo, alertCfg).CreateFromAlert(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	if !repo.started.Equal(a.Add(2*time.Minute)) || !repo.since.Equal(a) {
+		t.Errorf("episode start %v, since %v; want %v and %v", repo.started, repo.since, a.Add(2*time.Minute), a)
 	}
 }

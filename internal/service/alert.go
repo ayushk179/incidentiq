@@ -49,7 +49,7 @@ type AlertResult struct {
 }
 
 // CreateFromAlert turns a notification into an investigation, at most once
-// per alert episode (group key + earliest start).
+// per alert episode (see repository CreateFromAlert for what continues one).
 func (s *Service) CreateFromAlert(ctx context.Context, in AlertInput) (*AlertResult, error) {
 	inc, skip, err := s.planAlert(in, time.Now().UTC())
 	if err != nil {
@@ -58,7 +58,15 @@ func (s *Service) CreateFromAlert(ctx context.Context, in AlertInput) (*AlertRes
 	if skip != "" {
 		return &AlertResult{Outcome: AlertSkipped, SkipReason: skip}, nil
 	}
-	created, err := s.repo.CreateFromAlert(ctx, inc)
+	// Resolved alerts count here: one that resolved in this very
+	// notification still shows the episode had begun by its start.
+	since := *inc.AlertStartedAt
+	for _, a := range in.Alerts {
+		if !a.StartsAt.IsZero() && a.StartsAt.Before(since) {
+			since = a.StartsAt
+		}
+	}
+	created, err := s.repo.CreateFromAlert(ctx, inc, since)
 	if err != nil {
 		return nil, fmt.Errorf("service: create incident from alert: %w", err)
 	}
