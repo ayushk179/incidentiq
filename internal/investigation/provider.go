@@ -92,6 +92,7 @@ func SummarizeCalls(calls []ProviderCall) string {
 type Line struct {
 	ID    string
 	Event Event
+	Text  string // as rendered in the prompt; set for the lines sent
 }
 
 // AssignLineIDs numbers the evidence deterministically: request timelines

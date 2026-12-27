@@ -1,5 +1,7 @@
 package model
 
+import "time"
+
 // Confidence is categorical on purpose: a model's "0.83" is false precision.
 type Confidence string
 
@@ -19,6 +21,20 @@ type ReportDocument struct {
 	AffectedServices []string       `json:"affectedServices"`
 	Remediation      []string       `json:"remediation"`
 	Uncertainties    []string       `json:"uncertainties"`
+
+	// Evidence is every cited log line as the model saw it: redacted and
+	// cut. IncidentIQ fills it after validation; the model never does, so
+	// a reader can check each claim against real lines without Loki.
+	Evidence []EvidenceLine `json:"evidence,omitempty"`
+}
+
+// EvidenceLine is one cited log line.
+type EvidenceLine struct {
+	ID      string    `json:"id"`
+	Time    time.Time `json:"time"`
+	Service string    `json:"service"`
+	Level   string    `json:"level,omitempty"`
+	Line    string    `json:"line"` // as rendered in the prompt
 }
 
 // Hypothesis is one candidate root cause, citing log lines by ID.

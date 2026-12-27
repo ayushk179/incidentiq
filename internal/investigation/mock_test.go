@@ -370,3 +370,47 @@ func TestMockLowersHighWhenOriginLinesNotSent(t *testing.T) {
 		t.Errorf("payment's line not sent: %+v, want MEDIUM citing only order's line", doc.Hypotheses)
 	}
 }
+
+// The stored report shows the lines it cites, as the model saw them
+// (redacted), so "evidence-backed" can be checked without Loki. Nothing
+// stored may hold what redaction removed from the prompt.
+func TestProcessorStoresRedactedEvidence(t *testing.T) {
+	t.Parallel()
+	logs := []fakeLog{
+		{svc: "inventory-service", level: "ERROR", reqID: "r1", msg: "stock check failed for alice@example.com", sec: 10},
+		{svc: "order-service", level: "ERROR", reqID: "r1", msg: "inventory reservation failed for alice@example.com", sec: 11},
+	}
+	p := NewProcessor(NewFetcher(&fakeQuerier{logs: logs}, FetchConfig{}),
+		newCorrelator(), newBuilder(ContextConfig{}), NewMockProvider(demoGraph), discardLogger)
+	rep, err := p.Process(context.Background(), &model.Incident{Services: services, WindowStart: t0, WindowEnd: t0.Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, stored := range map[string]string{"report": string(rep.Report), "log_coverage": string(rep.LogCoverage), "summary": rep.Summary} {
+		if strings.Contains(stored, "alice@example.com") {
+			t.Errorf("%s holds the unredacted email: %s", name, stored)
+		}
+	}
+
+	var doc model.ReportDocument
+	if err := json.Unmarshal(rep.Report, &doc); err != nil {
+		t.Fatal(err)
+	}
+	cited := map[string]bool{}
+	for _, h := range doc.Hypotheses {
+		for _, id := range h.EvidenceIDs {
+			cited[id] = true
+		}
+	}
+	for _, it := range doc.Timeline {
+		cited[it.LogID] = true
+	}
+	if len(cited) == 0 || len(doc.Evidence) != len(cited) {
+		t.Fatalf("evidence %+v, want one entry per cited ID %v", doc.Evidence, cited)
+	}
+	for _, e := range doc.Evidence {
+		if !cited[e.ID] || e.Service == "" || e.Time.IsZero() || !strings.Contains(e.Line, "[REDACTED:email]") {
+			t.Errorf("evidence line %+v: want a cited, redacted line with service and time", e)
+		}
+	}
+}

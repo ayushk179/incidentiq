@@ -326,3 +326,14 @@ func TestProcessorObserver(t *testing.T) {
 		t.Errorf("plain error = %s", got)
 	}
 }
+
+// The model cannot supply evidence lines: they are filled from the lines
+// that were really sent, after validation.
+func TestParseReportIgnoresModelEvidence(t *testing.T) {
+	t.Parallel()
+	doc, problems := ParseReport(`{"verdict":"INSUFFICIENT_EVIDENCE","summary":"s",
+		"evidence":[{"id":"L001","service":"x","line":"made up"}]}`)
+	if len(problems) != 0 || doc.Evidence != nil {
+		t.Errorf("evidence = %+v, problems %v: want none taken from the answer", doc.Evidence, problems)
+	}
+}

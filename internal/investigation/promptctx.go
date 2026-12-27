@@ -80,6 +80,7 @@ func (b *ContextBuilder) Build(inc *model.Incident, corr Correlation, cov Covera
 	var lines []Line
 	for i, l := range all {
 		if keep[i] {
+			l.Text = rendered[i]
 			lines = append(lines, l)
 			stats.Included++
 			stats.EvidenceChars += len(rendered[i]) + 1
@@ -97,7 +98,7 @@ func (b *ContextBuilder) Build(inc *model.Incident, corr Correlation, cov Covera
 		Incident:    inc,
 		Correlation: red,
 		Lines:       lines,
-		Coverage:    cov,
+		Coverage:    redactCoverage(cov), // it is stored with the report
 		Context:     stats,
 		Prompt:      Prompt{System: systemPrompt, User: user},
 	}
@@ -395,3 +396,45 @@ Respond with exactly one JSON object and nothing else, in this shape:
   "uncertainties": ["..."]
 }
 Give at most 3 hypotheses, best first. ROOT_CAUSE_IDENTIFIED needs at least one hypothesis with evidence.`
+
+// redactCoverage returns cov with the log text it carries (each discovery
+// candidate's first error message and its signature) redacted. Coverage is
+// stored with the report, so it must not keep what the prompt was spared.
+// The counts are not added to the prompt's: these lines are not sent.
+func redactCoverage(cov Coverage) Coverage {
+	if cov.Discovery == nil {
+		return cov
+	}
+	d := *cov.Discovery
+	d.Candidates = slices.Clone(d.Candidates)
+	ignored := make(map[string]int)
+	for i := range d.Candidates {
+		c := &d.Candidates[i]
+		c.FirstErrorMsg = redactText(c.FirstErrorMsg, ignored)
+		c.Signature = redactText(c.Signature, ignored)
+	}
+	cov.Discovery = &d
+	return cov
+}
+
+// citedEvidence returns the sent lines that doc cites, in ID order.
+func citedEvidence(doc model.ReportDocument, sent []Line) []model.EvidenceLine {
+	cited := make(map[string]bool)
+	for _, h := range doc.Hypotheses {
+		for _, id := range h.EvidenceIDs {
+			cited[id] = true
+		}
+	}
+	for _, it := range doc.Timeline {
+		cited[it.LogID] = true
+	}
+	var out []model.EvidenceLine
+	for _, l := range sent { // sent is in ID order
+		if cited[l.ID] {
+			out = append(out, model.EvidenceLine{
+				ID: l.ID, Time: l.Event.Time, Service: l.Event.Service, Level: l.Event.Level, Line: l.Text,
+			})
+		}
+	}
+	return out
+}

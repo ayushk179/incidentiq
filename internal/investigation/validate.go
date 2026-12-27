@@ -74,6 +74,7 @@ func ParseReport(raw string) (model.ReportDocument, []Problem) {
 	if doc.Timeline == nil {
 		doc.Timeline = []model.TimelineItem{}
 	}
+	doc.Evidence = nil // ours to fill from the real lines, never the model's
 	return doc, nil
 }
 

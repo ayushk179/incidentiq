@@ -122,12 +122,13 @@ func (p *Processor) Process(ctx context.Context, inc *model.Incident) (*model.In
 		return nil, err
 	}
 
+	doc.Evidence = citedEvidence(doc, ai.Lines)
 	reportJSON, err := json.Marshal(doc)
 	if err != nil {
 		return nil, fmt.Errorf("encode report: %w", err)
 	}
 	coverageJSON, err := json.Marshal(logCoverage{
-		Coverage: ev.Coverage, Correlation: corr.Stats, Context: ai.Context, Validation: val,
+		Coverage: ai.Coverage, Correlation: corr.Stats, Context: ai.Context, Validation: val,
 		LLMCalls: an.Calls,
 	})
 	if err != nil {
