@@ -46,10 +46,10 @@ const (
 	// baseline rate; below it, the error is this service's normal noise.
 	surgeRatio = 3.0
 
-	// minBaselineCover: a truncated baseline's rate is computed over the
-	// time its lines actually cover, but never less than this, so that a
-	// few lines at the very start do not imply an enormous rate.
-	minBaselineCover = time.Minute
+	// maxSliceWeight caps how many lines one sampled line may stand for, so
+	// that a few lines at the very start of a slice do not imply an
+	// enormous rate.
+	maxSliceWeight = 60.0
 )
 
 // Novelty of an error signature compared with the baseline.
@@ -65,6 +65,7 @@ const (
 type BaselineInput struct {
 	Start, End time.Time
 	ByService  map[string]loki.Result
+	Samples    map[string][]SampleSlice // services read in slices (see Fetcher.sampleNoisy)
 }
 
 // DiscoverOptions configures Discover. With a zero window, the time-based
@@ -77,6 +78,11 @@ type DiscoverOptions struct {
 	// errors that are new or surging are what changed.
 	Baseline *BaselineInput
 
+	// Samples, per service, when its error lines were read in time slices
+	// because there were too many. Absent: one read of the whole window,
+	// possibly truncated (then its lines stand for more, see sliceWeight).
+	Samples map[string][]SampleSlice
+
 	// Anchor, when set, is when an alert fired. The burst that caused it
 	// began at or before it, so the burst is searched for there; errors
 	// that pile up afterwards are usually its consequences (retries,
@@ -88,7 +94,7 @@ type DiscoverOptions struct {
 type Burst struct {
 	Start time.Time `json:"start"`
 	End   time.Time `json:"end"`
-	Lines int       `json:"lines"` // error lines in the slice
+	Lines int       `json:"lines"` // error lines in the slice (estimated when sampled)
 }
 
 // Candidate is one request ID seen in error lines, with the evidence used
@@ -183,7 +189,8 @@ func Discover(errorsByService map[string]loki.Result, opts DiscoverOptions) Disc
 	type line struct {
 		at        time.Time
 		service   string
-		signature string // empty for unattributed lines
+		signature string  // empty for unattributed lines
+		weight    float64 // how many lines this one stands for (sampling)
 	}
 	var lines []line
 
@@ -202,16 +209,17 @@ func Discover(errorsByService map[string]loki.Result, opts DiscoverOptions) Disc
 	for _, svc := range services {
 		res := errorsByService[svc]
 		d.Truncated = d.Truncated || res.Truncated
+		weight := weigher(opts.Samples[svc], opts.Start, opts.End, res)
 
 		for _, e := range res.Entries {
 			d.ErrorLines++
 			id, msg, ok := parseErrorLine(e.Line)
 			if !ok {
 				d.Unattributed = append(d.Unattributed, e)
-				lines = append(lines, line{at: e.Timestamp, service: svc})
+				lines = append(lines, line{at: e.Timestamp, service: svc, weight: weight(e.Timestamp)})
 				continue
 			}
-			lines = append(lines, line{at: e.Timestamp, service: svc, signature: Signature(msg)})
+			lines = append(lines, line{at: e.Timestamp, service: svc, signature: Signature(msg), weight: weight(e.Timestamp)})
 
 			c, seen := byID[id]
 			if !seen {
@@ -245,16 +253,16 @@ func Discover(errorsByService map[string]loki.Result, opts DiscoverOptions) Disc
 	known := make(map[sigKey]bool)
 	if opts.Baseline != nil && opts.End.After(opts.Start) {
 		window := opts.End.Sub(opts.Start)
-		inWindow := make(map[sigKey]int)
+		inWindow := make(map[sigKey]float64) // estimated true counts
 		for _, l := range lines {
 			if l.signature != "" {
-				inWindow[sigKey{l.service, l.signature}]++
+				inWindow[sigKey{l.service, l.signature}] += l.weight
 			}
 		}
 		before, covered := baselineCounts(opts.Baseline)
+		cover := opts.Baseline.End.Sub(opts.Baseline.Start)
 		classify := func(k sigKey) (novelty string, nowRate, beforeRate float64) {
-			cover, ok := covered[k.service]
-			if !ok {
+			if !covered[k.service] {
 				return "", 0, 0 // no baseline for this service
 			}
 			nowRate, beforeRate = perHour(inWindow[k], window), perHour(before[k], cover)
@@ -280,12 +288,12 @@ func Discover(errorsByService map[string]loki.Result, opts DiscoverOptions) Disc
 
 	// Time-based signals, when the window is known.
 	if b := newBuckets(opts.Start, opts.End); b != nil {
-		counts := make([]int, burstBuckets)
+		counts := make([]float64, burstBuckets) // estimated true counts
 		sigBuckets := make(map[string]map[int]struct{})
 		for _, l := range lines {
 			i := b.index(l.at)
 			if !known[sigKey{l.service, l.signature}] {
-				counts[i]++ // the burst is looked for among non-background lines
+				counts[i] += l.weight // the burst is looked for among non-background lines
 			}
 			if l.signature != "" {
 				if sigBuckets[l.signature] == nil {
@@ -296,7 +304,7 @@ func Discover(errorsByService map[string]loki.Result, opts DiscoverOptions) Disc
 		}
 		burst := b.burst(counts, opts.Anchor)
 		if burst >= 0 {
-			d.Burst = &Burst{Start: b.start(burst), End: b.start(burst + 1), Lines: counts[burst]}
+			d.Burst = &Burst{Start: b.start(burst), End: b.start(burst + 1), Lines: int(math.Round(counts[burst]))}
 		}
 		peers := make(map[string]int)
 		for i := range candidates {
@@ -419,17 +427,17 @@ func (b *buckets) start(i int) time.Time { return b.from.Add(time.Duration(i) * 
 // of those has errors, the whole window is used. Ties go to the slice
 // nearest the anchor, or without one the latest: the incident is what
 // prompted the investigation, so it is usually the recent part.
-func (b *buckets) burst(counts []int, anchor time.Time) int {
+func (b *buckets) burst(counts []float64, anchor time.Time) int {
 	last := burstBuckets - 1
 	target := last
 	if !anchor.IsZero() {
 		target = b.index(anchor)
 		limit := min(target+1, last)
-		if slices.ContainsFunc(counts[:limit+1], func(n int) bool { return n > 0 }) {
+		if slices.ContainsFunc(counts[:limit+1], func(n float64) bool { return n > 0 }) {
 			last = limit
 		}
 	}
-	total := 0
+	total := 0.0
 	for _, n := range counts {
 		total += n
 	}
@@ -478,38 +486,68 @@ func truncateSignature(s string) string {
 
 type sigKey struct{ service, signature string }
 
-// baselineCounts counts error signatures per service in the baseline, and
-// how long each service's baseline covers. Request IDs do not matter
-// here: any error line with a message counts.
-func baselineCounts(b *BaselineInput) (map[sigKey]int, map[string]time.Duration) {
-	counts := make(map[sigKey]int)
-	covered := make(map[string]time.Duration, len(b.ByService))
-	full := b.End.Sub(b.Start)
-	if full <= 0 {
+// baselineCounts estimates how often each error signature occurred per
+// service in the baseline, weighting sampled or truncated reads like the
+// window's (sliceWeight). Request IDs do not matter here: any error line
+// with a message counts. covered lists the services that have a baseline.
+func baselineCounts(b *BaselineInput) (map[sigKey]float64, map[string]bool) {
+	counts := make(map[sigKey]float64)
+	covered := make(map[string]bool, len(b.ByService))
+	if !b.End.After(b.Start) {
 		return counts, covered
 	}
 	for svc, res := range b.ByService {
-		cover := full
-		if res.Truncated && len(res.Entries) > 0 {
-			// The budget ran out: only the start of the period was read
-			// (lines come oldest first), so the rate is over that part.
-			cover = min(max(res.Entries[len(res.Entries)-1].Timestamp.Sub(b.Start), minBaselineCover), full)
-		}
-		covered[svc] = cover
+		covered[svc] = true
+		weight := weigher(b.Samples[svc], b.Start, b.End, res)
 		for _, e := range res.Entries {
 			if msg, ok := parseMsg(e.Line); ok {
-				counts[sigKey{svc, Signature(msg)}]++
+				counts[sigKey{svc, Signature(msg)}] += weight(e.Timestamp)
 			}
 		}
 	}
 	return counts, covered
 }
 
-func perHour(n int, d time.Duration) float64 {
+// weigher returns, for a line's time, how many lines it stands for. A read
+// that fit its budget is exact (1). A truncated one read the oldest lines
+// of its slice only, up to LastAt, so each stands for slice/covered lines:
+// 100 lines covering the first 2 of 6 minutes estimate 300. Without
+// explicit slices, the whole period is one slice.
+func weigher(samples []SampleSlice, start, end time.Time, res loki.Result) func(time.Time) float64 {
+	if len(samples) == 0 {
+		s := SampleSlice{Start: start, End: end, Truncated: res.Truncated}
+		if n := len(res.Entries); n > 0 {
+			s.LastAt = res.Entries[n-1].Timestamp
+		}
+		samples = []SampleSlice{s}
+	}
+	return func(t time.Time) float64 {
+		for _, s := range samples {
+			if !t.Before(s.Start) && t.Before(s.End) {
+				return sliceWeight(s)
+			}
+		}
+		return 1
+	}
+}
+
+func sliceWeight(s SampleSlice) float64 {
+	full := s.End.Sub(s.Start)
+	if !s.Truncated || full <= 0 {
+		return 1
+	}
+	cover := s.LastAt.Sub(s.Start)
+	if cover <= 0 {
+		return maxSliceWeight
+	}
+	return min(max(float64(full)/float64(cover), 1), maxSliceWeight)
+}
+
+func perHour(n float64, d time.Duration) float64 {
 	if d <= 0 {
 		return 0
 	}
-	return math.Round(float64(n)/d.Hours()*10) / 10
+	return math.Round(n/d.Hours()*10) / 10
 }
 
 // parseMsg extracts the message of a JSON log line.

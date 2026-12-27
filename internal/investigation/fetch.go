@@ -18,7 +18,21 @@ const (
 	// than the trace budget: error lines feed ranking and context, and an
 	// error storm should not crowd out the request traces.
 	errorLineBudget = 1000
+
+	// sampleSlices: when a service's error lines exceed the budget, its
+	// period is re-read as this many equal slices of budget/sampleSlices
+	// lines each, so every part of it is represented (see sampleNoisy).
+	sampleSlices = 10
 )
+
+// SampleSlice is one part of a period whose error lines were read
+// separately. If it was truncated, the lines read stand for more lines:
+// see sliceWeight.
+type SampleSlice struct {
+	Start, End time.Time
+	Truncated  bool
+	LastAt     time.Time // the last line read; meaningful when Truncated
+}
 
 // LogQuerier is the one Loki operation the fetcher needs; *loki.Client
 // satisfies it, tests use a fake.
@@ -95,6 +109,7 @@ type FetchCoverage struct {
 	Pages                int    `json:"pages"`
 	Truncated            bool   `json:"truncated,omitempty"`
 	SkippedSameTimestamp bool   `json:"skippedSameTimestamp,omitempty"`
+	SampledSlices        int    `json:"sampledSlices,omitempty"` // over budget: re-read as this many time slices
 	Error                string `json:"error,omitempty"`
 	DurationMS           int64  `json:"durationMs"`
 }
@@ -111,8 +126,8 @@ type DiscoverySummary struct {
 
 // BaselineSummary records what the baseline was built from.
 type BaselineSummary struct {
-	// Status: ok; truncated (some service hit its line budget: rates use
-	// the time covered); partial (some services failed: their candidates
+	// Status: ok; truncated (some service hit its line budget: it was
+	// sampled across time slices and its lines weighted); partial (some services failed: their candidates
 	// use in-window signals only); failed (none: ranking as without a
 	// baseline); off (BaselineWindow is 0).
 	Status string    `json:"status"`
@@ -132,6 +147,7 @@ type fetchOutcome struct {
 	result   loki.Result
 	err      error
 	duration time.Duration
+	samples  []SampleSlice // set when the query was re-read in slices
 }
 
 // Fetch runs both phases:
@@ -172,6 +188,10 @@ func (f *Fetcher) Fetch(ctx context.Context, in FetchInput) (*Evidence, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("fetch error lines: %w", err)
 	}
+	f.sampleNoisy(ctx, outcomes)
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("fetch error lines: %w", err)
+	}
 	phase1, baseline := outcomes[:len(in.Services)], outcomes[len(in.Services):]
 
 	ev := &Evidence{ErrorLines: make(map[string][]loki.Entry, len(in.Services))}
@@ -194,7 +214,8 @@ func (f *Fetcher) Fetch(ctx context.Context, in FetchInput) (*Evidence, error) {
 	if in.RequestID != "" {
 		ev.RequestIDs = []string{in.RequestID}
 	} else {
-		opts := DiscoverOptions{TopN: f.cfg.TopN, Start: in.Start, End: in.End, Anchor: in.Anchor}
+		opts := DiscoverOptions{TopN: f.cfg.TopN, Start: in.Start, End: in.End, Anchor: in.Anchor,
+			Samples: samplesOf(phase1)}
 		summary := &BaselineSummary{Status: "off"}
 		if baselineOn {
 			opts.Baseline, summary = f.baselineInput(in, baseline)
@@ -256,6 +277,7 @@ func coverageOf(o fetchOutcome) FetchCoverage {
 		Pages:                o.result.Pages,
 		Truncated:            o.result.Truncated,
 		SkippedSameTimestamp: o.result.SkippedSameTimestamp,
+		SampledSlices:        len(o.samples),
 		DurationMS:           o.duration.Milliseconds(),
 	}
 	if c.Query == "" {
@@ -273,7 +295,8 @@ func coverageOf(o fetchOutcome) FetchCoverage {
 // look new that were merely not read. If none succeeded, there is no
 // baseline and ranking uses in-window signals only.
 func (f *Fetcher) baselineInput(in FetchInput, outcomes []fetchOutcome) (*BaselineInput, *BaselineSummary) {
-	b := &BaselineInput{Start: in.Start.Add(-f.cfg.BaselineWindow), End: in.Start, ByService: map[string]loki.Result{}}
+	b := &BaselineInput{Start: in.Start.Add(-f.cfg.BaselineWindow), End: in.Start,
+		ByService: map[string]loki.Result{}, Samples: samplesOf(outcomes)}
 	s := &BaselineSummary{Status: "ok", Start: b.Start, End: b.End}
 	failed := 0
 	for _, o := range outcomes {
@@ -294,4 +317,94 @@ func (f *Fetcher) baselineInput(in FetchInput, outcomes []fetchOutcome) (*Baseli
 		s.Status = "partial"
 	}
 	return b, s
+}
+
+// sampleNoisy re-reads every successful error-line query that hit its
+// budget as sampleSlices equal time slices of budget/sampleSlices lines,
+// concurrently, and replaces its result with the merged slices.
+//
+// Why: Loki returns the oldest lines first, so on a noisy service a
+// truncated read holds only the start of the period, and an incident near
+// its end, usually the part that matters, would never be seen. Quiet
+// services fit the budget and are read once, exactly, as before; only
+// noisy ones pay for the extra queries. The total kept stays within the
+// budget. Discovery weights sampled lines so rates still estimate the
+// true counts (sliceWeight).
+//
+// If any slice fails, the service keeps its first, oldest-first read:
+// a partial sample would misstate rates; a known-truncated read does not.
+func (f *Fetcher) sampleNoisy(ctx context.Context, outcomes []fetchOutcome) {
+	type sliceQuery struct {
+		owner int
+		q     loki.Query
+	}
+	var sqs []sliceQuery
+	for i, o := range outcomes {
+		if o.err != nil || !o.result.Truncated {
+			continue
+		}
+		width := o.query.End.Sub(o.query.Start) / sampleSlices
+		if width <= 0 {
+			continue
+		}
+		for k := range sampleSlices {
+			q := o.query
+			q.Start = o.query.Start.Add(time.Duration(k) * width)
+			if k < sampleSlices-1 {
+				q.End = q.Start.Add(width)
+			}
+			q.MaxLines = max(errorLineBudget/sampleSlices, 1)
+			sqs = append(sqs, sliceQuery{owner: i, q: q})
+		}
+	}
+	if len(sqs) == 0 {
+		return
+	}
+	results := fanOut(ctx, sqs, f.cfg.Concurrency, func(ctx context.Context, s sliceQuery) fetchOutcome {
+		return f.run(ctx, s.q)
+	})
+
+	failed := make(map[int]bool)
+	merged := make(map[int]*fetchOutcome)
+	for j, r := range results {
+		i := sqs[j].owner
+		if r.err != nil {
+			failed[i] = true
+			continue
+		}
+		m, ok := merged[i]
+		if !ok {
+			m = &fetchOutcome{query: outcomes[i].query, duration: outcomes[i].duration}
+			m.result.Query = outcomes[i].result.Query
+			m.result.Pages = outcomes[i].result.Pages
+			merged[i] = m
+		}
+		// Slices are in time order, and each slice's lines are too.
+		m.result.Entries = append(m.result.Entries, r.result.Entries...)
+		m.result.Pages += r.result.Pages
+		m.result.Truncated = m.result.Truncated || r.result.Truncated
+		m.result.SkippedSameTimestamp = m.result.SkippedSameTimestamp || r.result.SkippedSameTimestamp
+		m.duration = max(m.duration, outcomes[i].duration+r.duration) // slices run concurrently
+		s := SampleSlice{Start: r.query.Start, End: r.query.End, Truncated: r.result.Truncated}
+		if n := len(r.result.Entries); n > 0 {
+			s.LastAt = r.result.Entries[n-1].Timestamp
+		}
+		m.samples = append(m.samples, s)
+	}
+	for i, m := range merged {
+		if !failed[i] {
+			outcomes[i] = *m
+		}
+	}
+}
+
+// samplesOf returns the slices of each sampled outcome, by service.
+func samplesOf(outcomes []fetchOutcome) map[string][]SampleSlice {
+	out := make(map[string][]SampleSlice)
+	for _, o := range outcomes {
+		if o.err == nil && len(o.samples) > 0 {
+			out[o.query.Service] = o.samples
+		}
+	}
+	return out
 }

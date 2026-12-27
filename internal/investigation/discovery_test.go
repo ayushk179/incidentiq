@@ -2,6 +2,7 @@ package investigation
 
 import (
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -528,5 +529,76 @@ func TestBaselineNovelty(t *testing.T) {
 				t.Errorf("novelty = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestSliceWeight(t *testing.T) {
+	t.Parallel()
+	six := func(truncated bool, lastMin float64) SampleSlice {
+		return SampleSlice{Start: t0, End: t0.Add(6 * time.Minute), Truncated: truncated,
+			LastAt: t0.Add(time.Duration(lastMin * float64(time.Minute)))}
+	}
+	tests := []struct {
+		name string
+		s    SampleSlice
+		want float64
+	}{
+		{"fit the budget: exact", six(false, 1), 1},
+		{"budget reached after 2 of 6 minutes: each line stands for 3", six(true, 2), 3},
+		{"budget reached at the very end: about exact", six(true, 6), 1},
+		{"all lines at the slice start: capped", six(true, 0), maxSliceWeight},
+	}
+	for _, tt := range tests {
+		if got := sliceWeight(tt.s); math.Abs(got-tt.want) > 1e-9 {
+			t.Errorf("%s: weight = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// Defect: a truncated window under-counted, so a surging error could look
+// like the service's usual rate and be ranked last as noise.
+func TestTruncatedWindowIsNotUnderCounted(t *testing.T) {
+	t.Parallel()
+	// 100 lines read, all in the first 2 minutes of the 20-minute window,
+	// budget reached: an estimated 1000 lines, 3000 an hour.
+	var es []loki.Entry
+	for i := range 100 {
+		es = append(es, errLine(i*120/100, fmt.Sprintf("r%03d", i), "boom"))
+	}
+	// Before: 120 an hour. Unweighted, now would look like 300 an hour,
+	// under 3x the smoothed 121: "known". Weighted, 3000: a surge.
+	var before []loki.Entry
+	for i := range 120 {
+		before = append(before, errLine(-3600+i*30, fmt.Sprintf("b%03d", i), "boom"))
+	}
+	opts := window20(-1)
+	opts.Baseline = baselineOf(map[string][]loki.Entry{"svc": before})
+	d := Discover(map[string]loki.Result{"svc": {Entries: es, Truncated: true}}, opts)
+	if got := d.Candidates[0].Novelty; got != NoveltySurge {
+		t.Errorf("novelty = %q (now %v/h, before %v/h), want surge", got, d.Candidates[0].WindowPerHour, d.Candidates[0].BaselinePerHour)
+	}
+}
+
+// The burst must be found in estimated true counts. Two slices read 100
+// lines each: the first hit its budget within a minute (it had about ten
+// times more), the second did not. Unweighted they tie, and a tie goes to
+// the later minute; weighted, the first is clearly the burst.
+func TestBurstUsesWeightedCounts(t *testing.T) {
+	t.Parallel()
+	var es []loki.Entry
+	for i := range 100 {
+		es = append(es, errLine(i*60/100, fmt.Sprintf("a%03d", i), fmt.Sprintf("early failure %c", 'a'+i%26)))
+	}
+	for i := range 100 {
+		es = append(es, errLine(15*60+i*60/100, fmt.Sprintf("b%03d", i), fmt.Sprintf("late failure %c", 'a'+i%26)))
+	}
+	opts := window20(-1)
+	opts.Samples = map[string][]SampleSlice{"svc": {
+		{Start: t0, End: t0.Add(10 * time.Minute), Truncated: true, LastAt: t0.Add(time.Minute)},
+		{Start: t0.Add(10 * time.Minute), End: t0.Add(20 * time.Minute)},
+	}}
+	d := Discover(map[string]loki.Result{"svc": {Entries: es, Truncated: true}}, opts)
+	if d.Burst == nil || !d.Burst.Start.Equal(t0) {
+		t.Errorf("burst = %+v, want minute 0 (about 1000 errors, against 100 at minute 15)", d.Burst)
 	}
 }

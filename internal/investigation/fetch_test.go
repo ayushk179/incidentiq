@@ -123,11 +123,18 @@ func (f *fakeQuerier) QueryRange(ctx context.Context, q loki.Query) (loki.Result
 	logql, _ := q.LogQL()
 	res := loki.Result{Query: logql, Pages: 1}
 	for _, l := range f.logs {
-		if l.svc != q.Service || (q.Level != "" && l.level != q.Level) || (q.RequestID != "" && l.reqID != q.RequestID) {
+		ts := t0.Add(time.Duration(l.sec) * time.Second)
+		if l.svc != q.Service || (q.Level != "" && l.level != q.Level) || (q.RequestID != "" && l.reqID != q.RequestID) ||
+			ts.Before(q.Start) || !ts.Before(q.End) {
 			continue
 		}
+		// Like Loki read forward: oldest lines first, up to the budget.
+		if q.MaxLines > 0 && len(res.Entries) == q.MaxLines {
+			res.Truncated = true
+			break
+		}
 		res.Entries = append(res.Entries, loki.Entry{
-			Timestamp: t0.Add(time.Duration(l.sec) * time.Second),
+			Timestamp: ts,
 			Labels:    map[string]string{"service": l.svc, "level": l.level},
 			Line:      fmt.Sprintf(`{"level":%q,"msg":%q,"request_id":%q}`, l.level, l.msg, l.reqID),
 		})
@@ -436,5 +443,95 @@ func TestFetchBaseline(t *testing.T) {
 				t.Errorf("baseline coverage entries = %d, want %d", len(ev.Coverage.BaselineFetches), tt.wantQs)
 			}
 		})
+	}
+}
+
+// A noisy service: 1500 unrelated errors in the first half hour exceed the
+// error-line budget. The incident at minute 55 fails in two services.
+func noisyWindow() []fakeLog {
+	var logs []fakeLog
+	for i := range 1500 {
+		logs = append(logs, fakeLog{svc: "order-service", level: "ERROR", reqID: fmt.Sprintf("noise-%04d", i),
+			msg: "decode order request", sec: i * 1800 / 1500})
+	}
+	return append(logs,
+		fakeLog{svc: "inventory-service", level: "ERROR", reqID: "reqX", msg: "inventory unavailable", sec: 55 * 60},
+		fakeLog{svc: "order-service", level: "ERROR", reqID: "reqX", msg: "inventory reservation failed", sec: 55*60 + 1},
+	)
+}
+
+// Reading only the oldest lines of a noisy service must not hide an
+// incident at the end of the window.
+func TestFetchSamplesNoisyServices(t *testing.T) {
+	t.Parallel()
+	q := &fakeQuerier{logs: noisyWindow()}
+	ev, err := NewFetcher(q, FetchConfig{}).Fetch(context.Background(), fetchInput(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ev.RequestIDs) == 0 || ev.RequestIDs[0] != "reqX" {
+		t.Fatalf("followed %v, want reqX first (it failed in two services)", ev.RequestIDs)
+	}
+	c := ev.Discovery.Candidates[0]
+	if !slices.Equal(c.Services, []string{"inventory-service", "order-service"}) {
+		t.Errorf("reqX seen in %v, want both services", c.Services)
+	}
+	// The order-service error lines given to the model span the window.
+	lines := ev.ErrorLines["order-service"]
+	if last := lines[len(lines)-1].Timestamp; last.Before(t0.Add(50 * time.Minute)) {
+		t.Errorf("order-service error lines end at %s, want the end of the window covered", last.Sub(t0))
+	}
+}
+
+func TestFetchSamplingCost(t *testing.T) {
+	t.Parallel()
+	q := &fakeQuerier{logs: noisyWindow()}
+	ev, err := NewFetcher(q, FetchConfig{}).Fetch(context.Background(), fetchInput(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Error-line queries: one per service, plus 10 slices for the one
+	// noisy service. Quiet services are read once.
+	perService := map[string]int{}
+	for _, rq := range q.recorded() {
+		if rq.Level == loki.LevelError {
+			perService[rq.Service]++
+		}
+	}
+	if perService["order-service"] != 1+sampleSlices || perService["inventory-service"] != 1 || perService["payment-service"] != 1 {
+		t.Errorf("error-line queries per service = %v", perService)
+	}
+	for _, c := range ev.Coverage.ErrorFetches {
+		want := 0
+		if c.Service == "order-service" {
+			want = sampleSlices
+		}
+		if c.SampledSlices != want {
+			t.Errorf("%s: sampledSlices = %d, want %d", c.Service, c.SampledSlices, want)
+		}
+		if c.Lines > errorLineBudget {
+			t.Errorf("%s: kept %d lines, over the %d budget", c.Service, c.Lines, errorLineBudget)
+		}
+	}
+}
+
+// A failed slice must not leave a half sample: the service keeps its
+// first (oldest-first, truncated) read.
+func TestFetchSliceFailureKeepsFirstRead(t *testing.T) {
+	t.Parallel()
+	q := &fakeQuerier{logs: noisyWindow(), fail: func(rq loki.Query) error {
+		if rq.Service == "order-service" && rq.MaxLines == errorLineBudget/sampleSlices && rq.Start.After(t0) {
+			return errors.New("loki 503")
+		}
+		return nil
+	}}
+	ev, err := NewFetcher(q, FetchConfig{}).Fetch(context.Background(), fetchInput(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range ev.Coverage.ErrorFetches {
+		if c.Service == "order-service" && (c.SampledSlices != 0 || !c.Truncated || c.Lines != errorLineBudget) {
+			t.Errorf("order-service coverage = %+v, want the first truncated read", c)
+		}
 	}
 }
