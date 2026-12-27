@@ -1,0 +1,1423 @@
+{
+  "date": "2026-12-27T16:30:11Z",
+  "model": "gemini-3.6-flash",
+  "provider": "gemini",
+  "results": [
+    {
+      "case": "A",
+      "source": "real: demo scenario A captured from Loki on 2026-12-25, some fields trimmed",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "timeout mode active, sleeping"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "httpRequests": 2,
+      "waitedMs": 665,
+      "calls": [
+        {
+          "outcome": "timeout",
+          "durationMs": 120099
+        },
+        {
+          "outcome": "ok",
+          "durationMs": 59088,
+          "waitMs": 665
+        }
+      ],
+      "promptTokens": 945,
+      "completionTokens": 1584,
+      "durationMs": 179855,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Checkout requests timed out because payment-service was running in timeout mode, causing it to sleep during payment processing. Consequently, order-service hit a 5-second context deadline waiting for payment-service to respond.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Payment service timeout mode causing context deadline exceedance in order service",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "payment-service logged that timeout mode was active and slept while processing payment for order ord-A001 (L003). This delay directly caused order-service to time out after 5 seconds waiting for HTTP response headers (L004).",
+            "evidenceIds": [
+              "L002",
+              "L003",
+              "L004"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L001",
+            "description": "order-service receives order ord-A001"
+          },
+          {
+            "logId": "L002",
+            "description": "payment-service begins processing payment for order ord-A001"
+          },
+          {
+            "logId": "L003",
+            "description": "payment-service logs warning that timeout mode is active and sleeps"
+          },
+          {
+            "logId": "L004",
+            "description": "order-service request to payment-service fails due to context deadline exceeded"
+          }
+        ],
+        "affectedServices": [
+          "order-service",
+          "payment-service"
+        ],
+        "remediation": [
+          "Disable or revert the active timeout mode / artificial delay configuration on payment-service.",
+          "Verify network timeouts and client deadline settings between order-service and payment-service."
+        ],
+        "uncertainties": [
+          "Only a single request (ord-A001) was captured in the provided logs.",
+          "No logs were captured from inventory-service during the incident window."
+        ],
+        "evidence": [
+          {
+            "id": "L001",
+            "time": "2026-12-25T12:00:00Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L001 2026-12-25T12:00:00Z order-service INFO \"received order\" order_id=\"ord-A001\""
+          },
+          {
+            "id": "L002",
+            "time": "2026-12-25T12:00:00.0018Z",
+            "service": "payment-service",
+            "level": "INFO",
+            "line": "L002 2026-12-25T12:00:00.0018Z payment-service INFO \"processing payment\" order_id=\"ord-A001\""
+          },
+          {
+            "id": "L003",
+            "time": "2026-12-25T12:00:00.0019Z",
+            "service": "payment-service",
+            "level": "WARN",
+            "line": "L003 2026-12-25T12:00:00.0019Z payment-service WARN \"timeout mode active, sleeping\" order_id=\"ord-A001\""
+          },
+          {
+            "id": "L004",
+            "time": "2026-12-25T12:00:05.005Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L004 2026-12-25T12:00:05.005Z order-service ERROR \"payment failed\" error=\"payment-service unreachable: Post \\\"http://payment-service:8082/payment\\\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)\" order_id=\"ord-A001\""
+          }
+        ]
+      }
+    },
+    {
+      "case": "B",
+      "source": "real: demo scenario B captured from Loki on 2026-12-25, some fields trimmed",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "inventory-service"
+        ],
+        "keyLines": [
+          "inventory unavailable"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "inventory-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "httpRequests": 2,
+      "waitedMs": 844,
+      "calls": [
+        {
+          "outcome": "http_503",
+          "durationMs": 11864
+        },
+        {
+          "outcome": "ok",
+          "durationMs": 67987,
+          "waitMs": 844
+        }
+      ],
+      "promptTokens": 975,
+      "completionTokens": 1922,
+      "durationMs": 80700,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Order processing failed because inventory-service encountered an out-of-stock error while attempting to reserve inventory for order ord-B001. As a result, inventory-service returned a 500 error to order-service, preventing successful completion of the order.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Inventory unavailable during reservation",
+            "originatingService": "inventory-service",
+            "confidence": "HIGH",
+            "reasoning": "inventory-service explicitly logged an ERROR line stating inventory was unavailable due to simulated out-of-stock (L004), which directly caused order-service to record an inventory reservation failure (L005).",
+            "evidenceIds": [
+              "L004",
+              "L005"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L001",
+            "description": "order-service receives order ord-B001"
+          },
+          {
+            "logId": "L002",
+            "description": "payment-service begins processing payment for order ord-B001"
+          },
+          {
+            "logId": "L003",
+            "description": "inventory-service begins reserving inventory for order ord-B001"
+          },
+          {
+            "logId": "L004",
+            "description": "inventory-service fails inventory reservation due to simulated out-of-stock"
+          },
+          {
+            "logId": "L005",
+            "description": "order-service reports inventory reservation failure after inventory-service returns HTTP 500"
+          }
+        ],
+        "affectedServices": [
+          "inventory-service",
+          "order-service"
+        ],
+        "remediation": [
+          "Inspect stock level logic and simulated out-of-stock conditions in inventory-service.",
+          "Ensure order-service initiates payment compensation or refund workflows when post-payment inventory reservation fails."
+        ],
+        "uncertainties": [
+          "Assumed service clocks are fully synchronized for cross-service ordering.",
+          "Logs do not indicate whether payment was captured or refunded after inventory reservation failed."
+        ],
+        "evidence": [
+          {
+            "id": "L001",
+            "time": "2026-12-25T12:00:00Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L001 2026-12-25T12:00:00Z order-service INFO \"received order\" order_id=\"ord-B001\""
+          },
+          {
+            "id": "L002",
+            "time": "2026-12-25T12:00:00.014Z",
+            "service": "payment-service",
+            "level": "INFO",
+            "line": "L002 2026-12-25T12:00:00.014Z payment-service INFO \"processing payment\" order_id=\"ord-B001\""
+          },
+          {
+            "id": "L003",
+            "time": "2026-12-25T12:00:00.017Z",
+            "service": "inventory-service",
+            "level": "INFO",
+            "line": "L003 2026-12-25T12:00:00.017Z inventory-service INFO \"reserving inventory\" order_id=\"ord-B001\""
+          },
+          {
+            "id": "L004",
+            "time": "2026-12-25T12:00:00.018Z",
+            "service": "inventory-service",
+            "level": "ERROR",
+            "line": "L004 2026-12-25T12:00:00.018Z inventory-service ERROR \"inventory unavailable\" order_id=\"ord-B001\" reason=\"simulated out-of-stock\""
+          },
+          {
+            "id": "L005",
+            "time": "2026-12-25T12:00:00.019Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L005 2026-12-25T12:00:00.019Z order-service ERROR \"inventory reservation failed\" error=\"inventory-service returned 500\" order_id=\"ord-B001\""
+          }
+        ]
+      }
+    },
+    {
+      "case": "C",
+      "source": "real: demo scenario C captured from Loki on 2026-12-25",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "returning malformed response body"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "httpRequests": 1,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 76956
+        }
+      ],
+      "promptTokens": 951,
+      "completionTokens": 1388,
+      "durationMs": 76958,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "The payment step during checkout failed because payment-service generated and returned a malformed response body. Consequently, order-service failed to parse the payload, throwing a JSON syntax error and failing the order payment.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "payment-service returned a malformed response body",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "payment-service logged a warning indicating it returned a malformed response body (L003). This directly caused order-service to fail while unmarshaling the payload (L004).",
+            "evidenceIds": [
+              "L003",
+              "L004"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L001",
+            "description": "order-service received order ord-C001."
+          },
+          {
+            "logId": "L002",
+            "description": "payment-service began processing payment for order ord-C001."
+          },
+          {
+            "logId": "L003",
+            "description": "payment-service logged a warning that it was returning a malformed response body."
+          },
+          {
+            "logId": "L004",
+            "description": "order-service logged an error due to a JSON parsing failure from payment-service response body."
+          }
+        ],
+        "affectedServices": [
+          "order-service",
+          "payment-service"
+        ],
+        "remediation": [
+          "Inspect payment-service response serialization and error handler code for invalid JSON output.",
+          "Add schema validation and error handling in order-service for unexpected payment-service response payloads."
+        ],
+        "uncertainties": [
+          "Only a single sample request trace was available in the logs, so the overall frequency and conditions triggering malformed responses across payment-service are unknown."
+        ],
+        "evidence": [
+          {
+            "id": "L001",
+            "time": "2026-12-25T12:00:00Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L001 2026-12-25T12:00:00Z order-service INFO \"received order\" amount=199 item=\"device\" order_id=\"ord-C001\""
+          },
+          {
+            "id": "L002",
+            "time": "2026-12-25T12:00:00.001675Z",
+            "service": "payment-service",
+            "level": "INFO",
+            "line": "L002 2026-12-25T12:00:00.001675Z payment-service INFO \"processing payment\" amount=199 order_id=\"ord-C001\""
+          },
+          {
+            "id": "L003",
+            "time": "2026-12-25T12:00:00.001762Z",
+            "service": "payment-service",
+            "level": "WARN",
+            "line": "L003 2026-12-25T12:00:00.001762Z payment-service WARN \"returning malformed response body\" order_id=\"ord-C001\""
+          },
+          {
+            "id": "L004",
+            "time": "2026-12-25T12:00:00.0022Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L004 2026-12-25T12:00:00.0022Z order-service ERROR \"payment failed\" error=\"payment-service bad response body: invalid character 'o' in literal null (expecting 'u')\" order_id=\"ord-C001\""
+          }
+        ]
+      }
+    },
+    {
+      "case": "D",
+      "source": "real: demo scenario D captured from Loki on 2026-12-25",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "payment declined"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "httpRequests": 1,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 30786
+        }
+      ],
+      "promptTokens": 942,
+      "completionTokens": 1230,
+      "durationMs": 30788,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Orders are failing because payment-service is declining payment processing with a simulated decline error. This causes payment-service to return an HTTP 500 response back to order-service.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Simulated payment decline in payment-service",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "Log L003 directly shows payment-service logging an error indicating the payment was declined due to a 'simulated decline'. This caused payment-service to return an HTTP 500 status code to order-service as captured in L004.",
+            "evidenceIds": [
+              "L003",
+              "L004"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L001",
+            "description": "order-service receives order ord-D001 for amount 149.5."
+          },
+          {
+            "logId": "L002",
+            "description": "payment-service begins processing payment for order ord-D001."
+          },
+          {
+            "logId": "L003",
+            "description": "payment-service logs an error declining the payment due to 'simulated decline'."
+          },
+          {
+            "logId": "L004",
+            "description": "order-service logs a payment failed error after receiving HTTP 500 from payment-service."
+          }
+        ],
+        "affectedServices": [
+          "payment-service",
+          "order-service"
+        ],
+        "remediation": [
+          "Check payment-service configuration to ensure simulated decline flags or test stubs are not active in the active environment.",
+          "Ensure payment-service handles payment declines gracefully with appropriate 4xx client status codes rather than uncaught 500 internal server errors."
+        ],
+        "uncertainties": [
+          "Only one trace request (req-scenario-ord-D001-124841) was followed in the provided logs.",
+          "Cross-service order assumes synchronized clocks across order-service and payment-service."
+        ],
+        "evidence": [
+          {
+            "id": "L001",
+            "time": "2026-12-25T12:00:00Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L001 2026-12-25T12:00:00Z order-service INFO \"received order\" amount=149.5 item=\"phone\" order_id=\"ord-D001\""
+          },
+          {
+            "id": "L002",
+            "time": "2026-12-25T12:00:00.000326Z",
+            "service": "payment-service",
+            "level": "INFO",
+            "line": "L002 2026-12-25T12:00:00.000326Z payment-service INFO \"processing payment\" amount=149.5 order_id=\"ord-D001\""
+          },
+          {
+            "id": "L003",
+            "time": "2026-12-25T12:00:00.00038Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L003 2026-12-25T12:00:00.00038Z payment-service ERROR \"payment declined\" order_id=\"ord-D001\" reason=\"simulated decline\""
+          },
+          {
+            "id": "L004",
+            "time": "2026-12-25T12:00:00.000651Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L004 2026-12-25T12:00:00.000651Z order-service ERROR \"payment failed\" error=\"payment-service returned 500\" order_id=\"ord-D001\""
+          }
+        ]
+      }
+    },
+    {
+      "case": "E",
+      "source": "real: demo scenario E captured from Loki on 2026-12-25",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "order-service"
+        ],
+        "keyLines": [
+          "triggering panic for scenario E"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "order-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "httpRequests": 1,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 47397
+        }
+      ],
+      "promptTokens": 890,
+      "completionTokens": 1922,
+      "durationMs": 47398,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "The order-service threw an intentional panic during the processing of order ord-E001 due to scenario E fault-injection or test code. The panic was caught by recovery middleware, resulting in a 500 error response to the client.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Intentional panic triggered in order-service (Scenario E)",
+            "originatingService": "order-service",
+            "confidence": "HIGH",
+            "reasoning": "Log L002 shows order-service explicitly triggering an intentional panic for scenario E during processing of order ord-E001, which was caught by panic recovery in L003.",
+            "evidenceIds": [
+              "L002",
+              "L003"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L001",
+            "description": "order-service received order ord-E001 for tablet ($74.99)"
+          },
+          {
+            "logId": "L002",
+            "description": "order-service triggered intentional panic for scenario E"
+          },
+          {
+            "logId": "L003",
+            "description": "order-service panic handler recovered from scenario E panic"
+          }
+        ],
+        "affectedServices": [
+          "order-service"
+        ],
+        "remediation": [
+          "Identify and remove scenario E fault-injection logic or test flags from order-service in production.",
+          "Ensure test scenarios and chaos engineering triggers are disabled outside staging environments."
+        ],
+        "uncertainties": [
+          "Only one error request sample was followed during the incident window.",
+          "No trace details were available for payment-service or inventory-service beyond error count of 0."
+        ],
+        "evidence": [
+          {
+            "id": "L001",
+            "time": "2026-12-25T12:00:00Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L001 2026-12-25T12:00:00Z order-service INFO \"received order\" amount=74.99 item=\"tablet\" order_id=\"ord-E001\""
+          },
+          {
+            "id": "L002",
+            "time": "2026-12-25T12:00:00.000047Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L002 2026-12-25T12:00:00.000047Z order-service ERROR \"triggering panic for scenario E\" order_id=\"ord-E001\""
+          },
+          {
+            "id": "L003",
+            "time": "2026-12-25T12:00:00.000064Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L003 2026-12-25T12:00:00.000064Z order-service ERROR \"panic recovered\" panic=\"scenario E: intentional panic for order ord-E001\""
+          }
+        ]
+      }
+    },
+    {
+      "case": "F",
+      "source": "synthetic: 30 unrelated client decode errors plus one payment gateway failure",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "bank gateway call failed"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service",
+        "order-service"
+      ],
+      "confidences": [
+        "HIGH",
+        "HIGH"
+      ],
+      "attempts": 1,
+      "httpRequests": 1,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 64494
+        }
+      ],
+      "promptTokens": 2670,
+      "completionTokens": 1887,
+      "durationMs": 64504,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Checkout failures were caused by context deadline timeouts in payment-service when calling the external bank gateway, causing order-service to receive 502 error responses. Additionally, order-service experienced a high volume of malformed JSON decode errors from client requests, creating dashboard log noise.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Bank Gateway Call Timeout in Payment Service",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "payment-service failed to process payment for order ord-F001 because the HTTP POST call to https://gateway.bank.example/charge timed out (context deadline exceeded), causing order-service to report a payment failure HTTP 502.",
+            "evidenceIds": [
+              "L002",
+              "L003",
+              "L004"
+            ]
+          },
+          {
+            "rank": 2,
+            "title": "Malformed JSON Request Payloads from Clients",
+            "originatingService": "order-service",
+            "confidence": "HIGH",
+            "reasoning": "order-service consistently failed to decode incoming order requests due to trailing commas or syntax errors in client JSON bodies, generating substantial log noise.",
+            "evidenceIds": [
+              "L006",
+              "L008",
+              "L009",
+              "L010"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L006",
+            "description": "order-service failed to decode order request payload due to invalid JSON syntax."
+          },
+          {
+            "logId": "L001",
+            "description": "order-service received order ord-F001."
+          },
+          {
+            "logId": "L002",
+            "description": "payment-service started processing payment for order ord-F001."
+          },
+          {
+            "logId": "L003",
+            "description": "payment-service bank gateway call timed out with context deadline exceeded."
+          },
+          {
+            "logId": "L004",
+            "description": "order-service received 502 from payment-service and logged payment failure."
+          }
+        ],
+        "affectedServices": [
+          "payment-service",
+          "order-service"
+        ],
+        "remediation": [
+          "Investigate external bank gateway health and response latency at https://gateway.bank.example/charge.",
+          "Configure appropriate timeout, retry, and circuit breaker policies in payment-service for bank gateway integrations.",
+          "Fix client payload formatting and review log levels for 4xx bad request parsing errors in order-service to reduce dashboard noise."
+        ],
+        "uncertainties": [
+          "Only 3 out of 20 candidate error requests were followed in the log collection process.",
+          "No external bank gateway logs or network telemetry were provided."
+        ],
+        "evidence": [
+          {
+            "id": "L001",
+            "time": "2026-12-25T12:00:03.1Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L001 2026-12-25T12:00:03.1Z order-service INFO \"received order\" order_id=\"ord-F001\""
+          },
+          {
+            "id": "L002",
+            "time": "2026-12-25T12:00:03.1012Z",
+            "service": "payment-service",
+            "level": "INFO",
+            "line": "L002 2026-12-25T12:00:03.1012Z payment-service INFO \"processing payment\" order_id=\"ord-F001\""
+          },
+          {
+            "id": "L003",
+            "time": "2026-12-25T12:00:05.1015Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L003 2026-12-25T12:00:05.1015Z payment-service ERROR \"bank gateway call failed\" error=\"Post \\\"https://gateway.bank.example/charge\\\": context deadline exceeded\" order_id=\"ord-F001\""
+          },
+          {
+            "id": "L004",
+            "time": "2026-12-25T12:00:05.1021Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L004 2026-12-25T12:00:05.1021Z order-service ERROR \"payment failed\" error=\"payment-service returned 502\" order_id=\"ord-F001\""
+          },
+          {
+            "id": "L006",
+            "time": "2026-12-25T12:00:00.0003Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L006 2026-12-25T12:00:00.0003Z order-service ERROR \"decode order request\" error=\"invalid character '}' looking for beginning of object key string\""
+          },
+          {
+            "id": "L008",
+            "time": "2026-12-25T12:00:00.2003Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L008 2026-12-25T12:00:00.2003Z order-service ERROR \"decode order request\" error=\"invalid character '}' looking for beginning of object key string\""
+          },
+          {
+            "id": "L009",
+            "time": "2026-12-25T12:00:00.4003Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L009 2026-12-25T12:00:00.4003Z order-service ERROR \"decode order request\" error=\"invalid character '}' looking for beginning of object key string\""
+          },
+          {
+            "id": "L010",
+            "time": "2026-12-25T12:00:00.6003Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L010 2026-12-25T12:00:00.6003Z order-service ERROR \"decode order request\" error=\"invalid character '}' looking for beginning of object key string\""
+          }
+        ]
+      }
+    },
+    {
+      "case": "G",
+      "source": "synthetic: an inventory out-of-stock and an unrelated payment decline",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "inventory-service",
+          "payment-service"
+        ],
+        "keyLines": [
+          "inventory unavailable",
+          "payment declined"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "inventory-service",
+        "payment-service"
+      ],
+      "confidences": [
+        "HIGH",
+        "HIGH"
+      ],
+      "attempts": 1,
+      "httpRequests": 1,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 56943
+        }
+      ],
+      "promptTokens": 1211,
+      "completionTokens": 3384,
+      "durationMs": 56948,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Order failures during the window resulted from two distinct business logic failures in downstream services: inventory-service failed stock reservation for item sku-4411 due to zero stock, and payment-service declined payment for another order due to insufficient funds. Both downstream failures caused order-service to receive 500 status codes and fail the orders.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Inventory exhaustion for SKU sku-4411 in inventory-service",
+            "originatingService": "inventory-service",
+            "confidence": "HIGH",
+            "reasoning": "inventory-service logged an explicit out-of-stock error for item sku-4411 while processing order ord-G101, causing order-service to fail with an inventory reservation error.",
+            "evidenceIds": [
+              "L008",
+              "L009"
+            ]
+          },
+          {
+            "rank": 2,
+            "title": "Payment declined due to insufficient funds in payment-service",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "payment-service logged a payment decline error caused by insufficient funds for order ord-G202, causing order-service to fail with a payment error.",
+            "evidenceIds": [
+              "L003",
+              "L004"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L005",
+            "description": "order-service received order ord-G101."
+          },
+          {
+            "logId": "L006",
+            "description": "payment-service began processing payment for order ord-G101."
+          },
+          {
+            "logId": "L007",
+            "description": "inventory-service began reserving inventory for order ord-G101."
+          },
+          {
+            "logId": "L008",
+            "description": "inventory-service failed to reserve inventory because item sku-4411 was out of stock."
+          },
+          {
+            "logId": "L009",
+            "description": "order-service logged an inventory reservation failure error."
+          },
+          {
+            "logId": "L001",
+            "description": "order-service received order ord-G202."
+          },
+          {
+            "logId": "L002",
+            "description": "payment-service began processing payment for order ord-G202."
+          },
+          {
+            "logId": "L003",
+            "description": "payment-service logged a payment decline due to insufficient funds."
+          },
+          {
+            "logId": "L004",
+            "description": "order-service logged a payment failure error."
+          }
+        ],
+        "affectedServices": [
+          "inventory-service",
+          "order-service",
+          "payment-service"
+        ],
+        "remediation": [
+          "Replenish stock levels for item sku-4411 in inventory-service.",
+          "Update error mapping in inventory-service and payment-service to return 4xx domain errors instead of 500 status codes for business logic failures like out-of-stock or card declines."
+        ],
+        "uncertainties": [
+          "Only two request logs were analyzed; additional unexamined requests during the window may have failed due to other causes.",
+          "Log sequence assumes accurate clock synchronization across order-service, payment-service, and inventory-service."
+        ],
+        "evidence": [
+          {
+            "id": "L001",
+            "time": "2026-12-25T12:00:40Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L001 2026-12-25T12:00:40Z order-service INFO \"received order\" order_id=\"ord-G202\""
+          },
+          {
+            "id": "L002",
+            "time": "2026-12-25T12:00:40.0008Z",
+            "service": "payment-service",
+            "level": "INFO",
+            "line": "L002 2026-12-25T12:00:40.0008Z payment-service INFO \"processing payment\" order_id=\"ord-G202\""
+          },
+          {
+            "id": "L003",
+            "time": "2026-12-25T12:00:40.0009Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L003 2026-12-25T12:00:40.0009Z payment-service ERROR \"payment declined\" order_id=\"ord-G202\" reason=\"card issuer declined: insufficient funds\""
+          },
+          {
+            "id": "L004",
+            "time": "2026-12-25T12:00:40.0013Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L004 2026-12-25T12:00:40.0013Z order-service ERROR \"payment failed\" error=\"payment-service returned 500\" order_id=\"ord-G202\""
+          },
+          {
+            "id": "L005",
+            "time": "2026-12-25T12:00:00Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L005 2026-12-25T12:00:00Z order-service INFO \"received order\" order_id=\"ord-G101\""
+          },
+          {
+            "id": "L006",
+            "time": "2026-12-25T12:00:00.0009Z",
+            "service": "payment-service",
+            "level": "INFO",
+            "line": "L006 2026-12-25T12:00:00.0009Z payment-service INFO \"processing payment\" order_id=\"ord-G101\""
+          },
+          {
+            "id": "L007",
+            "time": "2026-12-25T12:00:00.0015Z",
+            "service": "inventory-service",
+            "level": "INFO",
+            "line": "L007 2026-12-25T12:00:00.0015Z inventory-service INFO \"reserving inventory\" order_id=\"ord-G101\""
+          },
+          {
+            "id": "L008",
+            "time": "2026-12-25T12:00:00.0017Z",
+            "service": "inventory-service",
+            "level": "ERROR",
+            "line": "L008 2026-12-25T12:00:00.0017Z inventory-service ERROR \"inventory unavailable\" order_id=\"ord-G101\" reason=\"item sku-4411 out of stock\""
+          },
+          {
+            "id": "L009",
+            "time": "2026-12-25T12:00:00.0021Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L009 2026-12-25T12:00:00.0021Z order-service ERROR \"inventory reservation failed\" error=\"inventory-service returned 500\" order_id=\"ord-G101\""
+          }
+        ]
+      }
+    },
+    {
+      "case": "H",
+      "source": "synthetic: the caller's error names inventory-service, but inventory answered quickly; order-service exhausted its own deadline waiting for a database connection",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "order-service"
+        ],
+        "keyLines": [
+          "db connection pool exhausted, waiting for a connection"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "order-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "httpRequests": 1,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 42262
+        }
+      ],
+      "promptTokens": 1013,
+      "completionTokens": 2440,
+      "durationMs": 42267,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Order processing failed due to database connection pool exhaustion in order-service, which introduced a 4.94-second delay acquiring a DB connection. This caused the overall request context deadline to be exceeded in order-service right as inventory-service completed its task.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Database connection pool exhaustion in order-service",
+            "originatingService": "order-service",
+            "confidence": "HIGH",
+            "reasoning": "order-service exhausted its database connection pool (L002) and waited 4942ms to acquire a connection (L003). Although inventory-service successfully reserved inventory within 38ms (L004, L005), the request deadline of 5 seconds expired in order-service (L006).",
+            "evidenceIds": [
+              "L001",
+              "L002",
+              "L003",
+              "L004",
+              "L005",
+              "L006"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L001",
+            "description": "order-service received order ord-H777."
+          },
+          {
+            "logId": "L002",
+            "description": "order-service reported database connection pool exhaustion with 10 of 10 connections in use."
+          },
+          {
+            "logId": "L003",
+            "description": "order-service acquired a database connection after waiting 4942ms."
+          },
+          {
+            "logId": "L004",
+            "description": "inventory-service started reserving inventory for order ord-H777."
+          },
+          {
+            "logId": "L005",
+            "description": "inventory-service finished inventory reservation in 38ms."
+          },
+          {
+            "logId": "L006",
+            "description": "order-service failed the request due to context deadline exceeded."
+          }
+        ],
+        "affectedServices": [
+          "order-service",
+          "inventory-service"
+        ],
+        "remediation": [
+          "Increase the database connection pool size for order-service.",
+          "Investigate slow database queries or connection leaks in order-service that hold connections for extended durations."
+        ],
+        "uncertainties": [
+          "Assumed clock synchronization between order-service and inventory-service.",
+          "Only one sample request trace was available in the provided evidence."
+        ],
+        "evidence": [
+          {
+            "id": "L001",
+            "time": "2026-12-25T12:00:00Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L001 2026-12-25T12:00:00Z order-service INFO \"received order\" order_id=\"ord-H777\""
+          },
+          {
+            "id": "L002",
+            "time": "2026-12-25T12:00:00.004Z",
+            "service": "order-service",
+            "level": "WARN",
+            "line": "L002 2026-12-25T12:00:00.004Z order-service WARN \"db connection pool exhausted, waiting for a connection\" in_use=10 pool_size=10"
+          },
+          {
+            "id": "L003",
+            "time": "2026-12-25T12:00:04.946Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L003 2026-12-25T12:00:04.946Z order-service INFO \"db connection acquired\" waited_ms=4942"
+          },
+          {
+            "id": "L004",
+            "time": "2026-12-25T12:00:04.951Z",
+            "service": "inventory-service",
+            "level": "INFO",
+            "line": "L004 2026-12-25T12:00:04.951Z inventory-service INFO \"reserving inventory\" order_id=\"ord-H777\""
+          },
+          {
+            "id": "L005",
+            "time": "2026-12-25T12:00:04.989Z",
+            "service": "inventory-service",
+            "level": "INFO",
+            "line": "L005 2026-12-25T12:00:04.989Z inventory-service INFO \"inventory reserved\" duration_ms=38 order_id=\"ord-H777\""
+          },
+          {
+            "id": "L006",
+            "time": "2026-12-25T12:00:05.0004Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L006 2026-12-25T12:00:05.0004Z order-service ERROR \"inventory reservation failed\" error=\"inventory-service: context deadline exceeded\" order_id=\"ord-H777\""
+          }
+        ]
+      }
+    },
+    {
+      "case": "I",
+      "source": "synthetic: healthy traffic only",
+      "expected": {
+        "verdict": "NO_FAILURE_DETECTED",
+        "origins": [],
+        "keyLines": []
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "NO_FAILURE_DETECTED",
+      "attempts": 1,
+      "httpRequests": 1,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 15555
+        }
+      ],
+      "promptTokens": 685,
+      "completionTokens": 1169,
+      "durationMs": 15556,
+      "report": {
+        "verdict": "NO_FAILURE_DETECTED",
+        "summary": "No error-level logs were recorded across order-service, payment-service, or inventory-service during the specified timeframe. Without error logs or reported request failures in the collected telemetry, no system failure could be identified. Additional client-side logs or specific request identifiers would be required to investigate potential silent failures.",
+        "hypotheses": [],
+        "timeline": [],
+        "affectedServices": [],
+        "remediation": [
+          "Validate the customer report with specific request IDs, user IDs, or exact timestamps.",
+          "Inspect client-side or gateway telemetry for non-2xx HTTP responses that may not have generated server-side error logs."
+        ],
+        "uncertainties": [
+          "Only error-level server logs were collected; INFO or WARN logs were not available for analysis.",
+          "No request ID was provided to trace the specific customer session."
+        ]
+      }
+    },
+    {
+      "case": "J",
+      "source": "synthetic: a health probe failing in two services all window long (steady noise) plus a short burst of payment acquirer timeouts",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "card network timeout calling acquirer"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "httpRequests": 1,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 57686
+        }
+      ],
+      "promptTokens": 3376,
+      "completionTokens": 2960,
+      "durationMs": 57699,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Checkout failures are caused by payment-service timing out while attempting to connect to the payment acquirer network over TCP port 443. As a result, payment-service returns HTTP 502 Bad Gateway to order-service during checkout attempts. Recurring inventory-service probe failures were also observed but are secondary to the card payment failures.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Payment service network acquirer timeout",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "payment-service logged TCP i/o timeouts when attempting to reach acquirer endpoints (10.0.3.7, 10.0.3.8, 10.0.3.9, 10.0.3.10) on port 443. This direct outbound connectivity failure in payment-service caused order-service to receive 502 responses and report checkout payment failures.",
+            "evidenceIds": [
+              "L003",
+              "L007",
+              "L011",
+              "L039"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L003",
+            "description": "payment-service experienced card network timeout calling acquirer at 10.0.3.7:443 during req-checkout-01"
+          },
+          {
+            "logId": "L004",
+            "description": "order-service recorded payment failure due to payment-service 502 response for req-checkout-01"
+          },
+          {
+            "logId": "L007",
+            "description": "payment-service experienced card network timeout calling acquirer at 10.0.3.8:443 during req-checkout-02"
+          },
+          {
+            "logId": "L008",
+            "description": "order-service recorded payment failure due to payment-service 502 response for req-checkout-02"
+          },
+          {
+            "logId": "L011",
+            "description": "payment-service experienced card network timeout calling acquirer at 10.0.3.9:443 during req-checkout-03"
+          },
+          {
+            "logId": "L012",
+            "description": "order-service recorded payment failure due to payment-service 502 response for req-checkout-03"
+          },
+          {
+            "logId": "L039",
+            "description": "payment-service experienced card network timeout calling acquirer at 10.0.3.10:443 outside tracked requests"
+          }
+        ],
+        "affectedServices": [
+          "payment-service",
+          "order-service",
+          "inventory-service"
+        ],
+        "remediation": [
+          "Check network routing, security groups, and firewall rules between payment-service instances and the 10.0.3.x acquirer subnet.",
+          "Verify third-party payment acquirer service status for active outages or upstream network issues.",
+          "Investigate recurring dependency check failures on inventory-service as a separate maintenance item."
+        ],
+        "uncertainties": [
+          "Only 3 out of 20 candidate error log requests were followed in detail.",
+          "Logs do not indicate whether 10.0.3.x IP addresses belong to an internal API gateway or an external provider.",
+          "Clock synchronization across order-service, payment-service, and inventory-service was assumed per collection notes."
+        ],
+        "evidence": [
+          {
+            "id": "L003",
+            "time": "2026-12-25T12:03:01.80015Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L003 2026-12-25T12:03:01.80015Z payment-service ERROR \"card network timeout calling acquirer\" error=\"dial tcp 10.0.3.7:443: i/o timeout\""
+          },
+          {
+            "id": "L004",
+            "time": "2026-12-25T12:03:01.80045Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L004 2026-12-25T12:03:01.80045Z order-service ERROR \"payment failed\" error=\"payment-service returned 502\""
+          },
+          {
+            "id": "L007",
+            "time": "2026-12-25T12:03:03.00015Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L007 2026-12-25T12:03:03.00015Z payment-service ERROR \"card network timeout calling acquirer\" error=\"dial tcp 10.0.3.8:443: i/o timeout\""
+          },
+          {
+            "id": "L008",
+            "time": "2026-12-25T12:03:03.00045Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L008 2026-12-25T12:03:03.00045Z order-service ERROR \"payment failed\" error=\"payment-service returned 502\""
+          },
+          {
+            "id": "L011",
+            "time": "2026-12-25T12:03:04.20015Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L011 2026-12-25T12:03:04.20015Z payment-service ERROR \"card network timeout calling acquirer\" error=\"dial tcp 10.0.3.9:443: i/o timeout\""
+          },
+          {
+            "id": "L012",
+            "time": "2026-12-25T12:03:04.20045Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L012 2026-12-25T12:03:04.20045Z order-service ERROR \"payment failed\" error=\"payment-service returned 502\""
+          },
+          {
+            "id": "L039",
+            "time": "2026-12-25T12:03:05.40015Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L039 2026-12-25T12:03:05.40015Z payment-service ERROR \"card network timeout calling acquirer\" error=\"dial tcp 10.0.3.10:443: i/o timeout\""
+          }
+        ]
+      }
+    },
+    {
+      "case": "K",
+      "source": "synthetic: a new payment error spread evenly over the whole window (looks steady) plus a burst of an inventory probe error that also fired all through the previous hour",
+      "expected": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "origins": [
+          "payment-service"
+        ],
+        "keyLines": [
+          "nil pointer dereference in fee calculator"
+        ]
+      },
+      "pass": true,
+      "checks": {
+        "valid": true,
+        "verdict": true,
+        "origin": true,
+        "evidence": true
+      },
+      "verdict": "ROOT_CAUSE_IDENTIFIED",
+      "origins": [
+        "payment-service"
+      ],
+      "confidences": [
+        "HIGH"
+      ],
+      "attempts": 1,
+      "httpRequests": 1,
+      "calls": [
+        {
+          "outcome": "ok",
+          "durationMs": 40955
+        }
+      ],
+      "promptTokens": 3510,
+      "completionTokens": 2494,
+      "durationMs": 40964,
+      "report": {
+        "verdict": "ROOT_CAUSE_IDENTIFIED",
+        "summary": "Checkouts are failing due to a nil pointer dereference in payment-service's fee calculator on build 2026.12.26-1. This causes payment-service to return 500 internal server errors to order-service during checkout attempts. Flapping inventory health probes were also logged, but the primary cause of checkout failure is the bad payment deployment.",
+        "hypotheses": [
+          {
+            "rank": 1,
+            "title": "Nil pointer dereference in payment-service fee calculator",
+            "originatingService": "payment-service",
+            "confidence": "HIGH",
+            "reasoning": "Log evidence directly shows payment-service throwing a nil pointer dereference error in its fee calculator on build 2026.12.26-1 when processing card payments, causing HTTP 500 responses to order-service.",
+            "evidenceIds": [
+              "L003",
+              "L004",
+              "L007",
+              "L011"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "logId": "L001",
+            "description": "order-service receives checkout request req-checkout-01"
+          },
+          {
+            "logId": "L003",
+            "description": "payment-service throws nil pointer dereference in fee calculator during card charge"
+          },
+          {
+            "logId": "L004",
+            "description": "order-service receives 500 response from payment-service and logs checkout failure"
+          },
+          {
+            "logId": "L025",
+            "description": "inventory-service health probe dependency check fails"
+          }
+        ],
+        "affectedServices": [
+          "payment-service",
+          "order-service",
+          "inventory-service"
+        ],
+        "remediation": [
+          "Roll back payment-service to the previous stable release prior to build 2026.12.26-1.",
+          "Add unit tests and fix null checking in fee calculator within payment-service."
+        ],
+        "uncertainties": [
+          "Only 3 of 20 error candidate request logs were followed in detail.",
+          "Cross-service sequence assumes synchronized system clocks across services."
+        ],
+        "evidence": [
+          {
+            "id": "L001",
+            "time": "2026-12-25T11:59:10Z",
+            "service": "order-service",
+            "level": "INFO",
+            "line": "L001 2026-12-25T11:59:10Z order-service INFO \"received order\""
+          },
+          {
+            "id": "L003",
+            "time": "2026-12-25T11:59:10.0009Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L003 2026-12-25T11:59:10.0009Z payment-service ERROR \"nil pointer dereference in fee calculator\" build=\"2026.12.26-1\""
+          },
+          {
+            "id": "L004",
+            "time": "2026-12-25T11:59:10.0011Z",
+            "service": "order-service",
+            "level": "ERROR",
+            "line": "L004 2026-12-25T11:59:10.0011Z order-service ERROR \"payment failed\" error=\"payment-service returned 500\""
+          },
+          {
+            "id": "L007",
+            "time": "2026-12-25T11:59:30.0009Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L007 2026-12-25T11:59:30.0009Z payment-service ERROR \"nil pointer dereference in fee calculator\" build=\"2026.12.26-1\""
+          },
+          {
+            "id": "L011",
+            "time": "2026-12-25T11:59:50.0009Z",
+            "service": "payment-service",
+            "level": "ERROR",
+            "line": "L011 2026-12-25T11:59:50.0009Z payment-service ERROR \"nil pointer dereference in fee calculator\" build=\"2026.12.26-1\""
+          },
+          {
+            "id": "L025",
+            "time": "2026-12-25T12:02:00.0002Z",
+            "service": "inventory-service",
+            "level": "ERROR",
+            "line": "L025 2026-12-25T12:02:00.0002Z inventory-service ERROR \"health probe rejected: dependency check 1 of 5 failed\""
+          }
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "cases": 11,
+    "passed": 11,
+    "firstTryValid": 11,
+    "errors": 0,
+    "requests": 11,
+    "httpRequests": 13,
+    "promptTokens": 17168,
+    "completionTokens": 22380,
+    "totalMs": 693637
+  }
+}
