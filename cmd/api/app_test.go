@@ -545,9 +545,11 @@ func TestFailures(t *testing.T) {
 	}
 }
 
-// TestRestartMidJob: process A is shut down while it waits on the LLM. Its
-// lease expires (fast-forwarded), process B's reaper requeues the incident
-// and B completes it: one report, attempt 2, nothing lost or duplicated.
+// TestRestartMidJob: process A is shut down while it waits on the LLM. It
+// hands the job back (not its fault, so the attempt is not counted), and
+// process B picks it up at once, without waiting for A's lease to expire:
+// one report, nothing lost or duplicated. (A crash cannot release; the
+// reaper tests cover that path.)
 func TestRestartMidJob(t *testing.T) {
 	reset(t)
 	lokiSrv := newFakeLoki(t, "B", nil)
@@ -570,25 +572,26 @@ func TestRestartMidJob(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("A never called the LLM")
 	}
-	a.stop() // like SIGTERM: grace (100ms) runs out, the job is abandoned
+	a.stop() // like SIGTERM: grace (100ms) runs out, the job is released
 
-	var status string
-	if err := testDB.QueryRow(context.Background(), "SELECT status FROM incidents WHERE id = $1", id).Scan(&status); err != nil {
+	var (
+		status   string
+		attempts int
+		leased   bool
+	)
+	if err := testDB.QueryRow(context.Background(),
+		"SELECT status, attempt_count, lease_token IS NOT NULL FROM incidents WHERE id = $1", id).
+		Scan(&status, &attempts, &leased); err != nil {
 		t.Fatal(err)
 	}
-	if status != "IN_PROGRESS" {
-		t.Fatalf("after A stopped, status = %s, want IN_PROGRESS (abandoned, lease still held)", status)
-	}
-	// Time passes: A's lease expires.
-	if _, err := testDB.Exec(context.Background(),
-		"UPDATE incidents SET lease_expires_at = now() - interval '1 second' WHERE id = $1", id); err != nil {
-		t.Fatal(err)
+	if status != "PENDING" || attempts != 0 || leased {
+		t.Fatalf("after A stopped: %s, %d attempts, leased %v; want PENDING, 0, not leased (released)", status, attempts, leased)
 	}
 
 	b := startApp(t, lokiSrv.URL, geminiSrv.URL, env)
 	v := waitSettled(t, b, id, 30*time.Second)
-	if v.Status != "COMPLETED" || v.AttemptCount != 2 {
-		t.Errorf("incident = %s after %d attempts, want COMPLETED after 2", v.Status, v.AttemptCount)
+	if v.Status != "COMPLETED" || v.AttemptCount != 1 {
+		t.Errorf("incident = %s after %d attempts, want COMPLETED after 1 (shutdown is not counted)", v.Status, v.AttemptCount)
 	}
 	if n := reportCount(t, id); n != 1 {
 		t.Errorf("%d reports stored, want exactly 1", n)

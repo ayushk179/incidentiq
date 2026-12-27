@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -849,5 +850,71 @@ func TestQueueState(t *testing.T) {
 	setStatus(t, due.ID, model.StatusCompleted)
 	if qs, err = repo.QueueState(ctx); err != nil || qs.OldestDue != 0 {
 		t.Errorf("oldest due with only future jobs = %s (err %v), want 0", qs.OldestDue, err)
+	}
+}
+
+// Postgres text and jsonb cannot hold NUL (U+0000). A log line or model
+// answer containing one must not make the result unstorable: that job
+// would spend its LLM calls on every attempt and never complete.
+func TestCompleteStoresTextWithNUL(t *testing.T) {
+	t.Parallel()
+	repo := newRepo(t)
+	claimed := claimOne(t, repo, "w")
+	inc := claimed
+
+	rep := stubReport()
+	rep.Summary = "payment failed: card\x00number"
+	rep.Report = json.RawMessage(`{"summary":"payment failed: card\u0000number","verdict":"ROOT_CAUSE_IDENTIFIED"}`)
+	rep.LogCoverage = json.RawMessage(`{"candidates":[{"firstErrorMsg":"bad\u0000byte","path\\u0000":"literal backslash kept"}]}`)
+	if err := repo.Complete(context.Background(), inc.ID, *claimed.LeaseToken, rep); err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+	got, err := repo.GetLatestReport(context.Background(), inc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Summary != "payment failed: cardnumber" || strings.Contains(string(got.Report), `\u0000`) {
+		t.Errorf("stored summary %q, report %s: want NUL removed", got.Summary, got.Report)
+	}
+	// An escaped backslash followed by "u0000" is ordinary text, not a NUL.
+	if !strings.Contains(string(got.LogCoverage), `path\\u0000`) {
+		t.Errorf("coverage = %s: the literal backslash text was damaged", got.LogCoverage)
+	}
+
+	// The same for an error message.
+	c2 := claimOne(t, repo, "w")
+	if _, err := repo.Fail(context.Background(), c2.ID, *c2.LeaseToken, "loki said: bad\x00byte", 3, time.Second); err != nil {
+		t.Errorf("fail with NUL in message: %v", err)
+	}
+}
+
+// A job handed back at shutdown is runnable at once, and the interrupted
+// attempt is not counted against it. The release is fenced like every
+// other write.
+func TestRelease(t *testing.T) {
+	t.Parallel()
+	repo := newRepo(t)
+	ctx := context.Background()
+	c := claimOne(t, repo, "w")
+
+	if err := repo.Release(ctx, c.ID, uuid.New()); !errors.Is(err, repository.ErrLeaseLost) {
+		t.Errorf("release with a stale token: err = %v, want ErrLeaseLost", err)
+	}
+	if err := repo.Release(ctx, c.ID, *c.LeaseToken); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	got, err := repo.Get(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != model.StatusPending || got.LeaseToken != nil || got.AttemptCount != c.AttemptCount-1 {
+		t.Errorf("after release: status %s, token %v, attempts %d; want PENDING, none, %d",
+			got.Status, got.LeaseToken, got.AttemptCount, c.AttemptCount-1)
+	}
+	if got.NextRunAt.After(time.Now().Add(time.Second)) {
+		t.Errorf("next run at %v, want now", got.NextRunAt)
+	}
+	if err := repo.Release(ctx, c.ID, *c.LeaseToken); !errors.Is(err, repository.ErrLeaseLost) {
+		t.Errorf("second release: err = %v, want ErrLeaseLost", err)
 	}
 }

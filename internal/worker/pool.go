@@ -42,6 +42,8 @@ type JobStore interface {
 	// repository.ErrLeaseLost when it is no longer current.
 	Complete(ctx context.Context, id, leaseToken uuid.UUID, rep *model.InvestigationReport) error
 	Fail(ctx context.Context, id, leaseToken uuid.UUID, errMsg string, maxAttempts int, backoff time.Duration) (model.Status, error)
+	// Release hands a job back at shutdown without counting the attempt.
+	Release(ctx context.Context, id, leaseToken uuid.UUID) error
 }
 
 // Processor does the actual investigation for one claimed incident.
@@ -181,7 +183,7 @@ func (p *Pool) loop(ctx, jobCtx context.Context, id int) {
 // process runs one attempt and settles its outcome:
 //
 //	success              -> Complete (fenced; report saved in the same tx)
-//	shutdown grace hit   -> nothing: the lease expires, the reaper requeues
+//	shutdown grace hit   -> Release (fenced; runnable at once, attempt not counted)
 //	any other error      -> Fail (fenced; retry with backoff, or FAILED)
 //	ErrLeaseLost on write-> nothing: someone else owns the job now
 func (p *Pool) process(jobCtx context.Context, log *slog.Logger, inc *model.Incident) {
@@ -200,19 +202,26 @@ func (p *Pool) process(jobCtx context.Context, log *slog.Logger, inc *model.Inci
 
 	observe := func(outcome string) { p.cfg.Observer.InvestigationSettled(outcome, elapsed) }
 
-	if err != nil && jobCtx.Err() != nil {
-		// Cancelled by shutdown, not by the job timeout. Shutdown is not the
-		// job's fault, so do not record a failure.
-		observe("abandoned")
-		log.Warn("investigation abandoned at shutdown; lease will expire and the reaper will requeue it")
-		return
-	}
-
 	// Settle with a fresh context: the attempt's context may already be
 	// cancelled (that may be why it failed), and recording the outcome must
 	// not depend on it. WithoutCancel keeps values (e.g. trace IDs).
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(jobCtx), settleTimeout)
 	defer cancel()
+
+	if err != nil && jobCtx.Err() != nil {
+		// Cancelled by shutdown, not by the job timeout. Shutdown is not the
+		// job's fault: hand it back for another replica (or this one after
+		// restart) to run now, rather than leaving it until the lease
+		// expires. If the release fails (database down), the lease still
+		// expires and the reaper requeues it, so nothing is lost.
+		observe("abandoned")
+		if rerr := p.store.Release(settleCtx, inc.ID, token); rerr != nil && !errors.Is(rerr, repository.ErrLeaseLost) {
+			log.Warn("investigation abandoned at shutdown; release failed, the reaper will requeue it", "error", rerr)
+			return
+		}
+		log.Warn("investigation abandoned at shutdown and released")
+		return
+	}
 
 	if err == nil {
 		rep.DurationMS = int(elapsed.Milliseconds())

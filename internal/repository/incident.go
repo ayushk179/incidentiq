@@ -350,7 +350,7 @@ func (r *PostgresIncidentRepo) Complete(ctx context.Context, id, leaseToken uuid
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 		RETURNING created_at`,
 		toPgtypeUUID(rep.ID), toPgtypeUUID(id), rep.RunNumber, string(rep.Verdict),
-		rep.Summary, rep.AffectedServices, rep.Report, rep.LogCoverage,
+		pgSafeText(rep.Summary), pgSafeTexts(rep.AffectedServices), pgSafeJSON(rep.Report), pgSafeJSON(rep.LogCoverage),
 		rep.DurationMS, rep.LLMProvider, rep.LLMModel,
 		rep.PromptTokens, rep.CompletionTokens,
 	).Scan(&rep.CreatedAt)
@@ -381,7 +381,7 @@ func (r *PostgresIncidentRepo) Fail(ctx context.Context, id, leaseToken uuid.UUI
 			updated_at       = now()
 		WHERE id = $1 AND lease_token = $2 AND status = 'IN_PROGRESS'
 		RETURNING status`,
-		toPgtypeUUID(id), toPgtypeUUID(leaseToken), maxAttempts, backoff, errMsg,
+		toPgtypeUUID(id), toPgtypeUUID(leaseToken), maxAttempts, backoff, pgSafeText(errMsg),
 	).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrLeaseLost
@@ -390,6 +390,36 @@ func (r *PostgresIncidentRepo) Fail(ctx context.Context, id, leaseToken uuid.UUI
 		return "", fmt.Errorf("repository: fail incident: %w", err)
 	}
 	return model.Status(status), nil
+}
+
+// Release hands a job back at shutdown, fenced by leaseToken: runnable at
+// once, and the interrupted attempt is not counted (Claim counted it), since
+// a deploy is not the job's fault. Returns ErrLeaseLost if the lease is no
+// longer current.
+//
+// The trade-off: a job that somehow made every shutdown happen would be
+// retried without limit. A crash does not release (the reaper requeues and
+// the attempt stays counted), so only orderly shutdowns are free.
+func (r *PostgresIncidentRepo) Release(ctx context.Context, id, leaseToken uuid.UUID) error {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE incidents SET
+			status           = 'PENDING',
+			attempt_count    = GREATEST(attempt_count - 1, 0),
+			next_run_at      = now(),
+			lease_token      = NULL,
+			lease_owner      = NULL,
+			lease_expires_at = NULL,
+			updated_at       = now()
+		WHERE id = $1 AND lease_token = $2 AND status = 'IN_PROGRESS'`,
+		toPgtypeUUID(id), toPgtypeUUID(leaseToken),
+	)
+	if err != nil {
+		return fmt.Errorf("repository: release: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrLeaseLost
+	}
+	return nil
 }
 
 // ReapedIncident is one row the reaper moved out of IN_PROGRESS.

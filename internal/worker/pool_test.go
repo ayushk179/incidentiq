@@ -41,6 +41,7 @@ type fakeStore struct {
 	completeErr error // returned by Complete, e.g. ErrLeaseLost
 	completed   map[uuid.UUID]*model.InvestigationReport
 	failed      []failCall
+	released    []uuid.UUID
 }
 
 func newFakeStore(jobs ...*model.Incident) *fakeStore {
@@ -85,6 +86,22 @@ func (f *fakeStore) Fail(ctx context.Context, id, _ uuid.UUID, errMsg string, ma
 	defer f.mu.Unlock()
 	f.failed = append(f.failed, failCall{id: id, errMsg: errMsg, maxAttempts: maxAttempts, backoff: backoff})
 	return model.StatusPending, nil
+}
+
+func (f *fakeStore) Release(ctx context.Context, id, _ uuid.UUID) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.released = append(f.released, id)
+	return nil
+}
+
+func (f *fakeStore) releasedIDs() []uuid.UUID {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]uuid.UUID(nil), f.released...)
 }
 
 // snapshot returns copies of the settled outcomes under the lock.
@@ -335,7 +352,7 @@ func TestPoolShutdownGrace(t *testing.T) {
 		})
 	})
 
-	t.Run("job exceeding grace is abandoned, not failed", func(t *testing.T) {
+	t.Run("job exceeding grace is released, not failed", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			store := newFakeStore(incidents(1)...)
@@ -356,7 +373,11 @@ func TestPoolShutdownGrace(t *testing.T) {
 			}
 			completed, failed := store.snapshot()
 			if len(completed) != 0 || len(failed) != 0 {
-				t.Errorf("completed=%d failed=%d, want neither (the reaper handles it)", len(completed), len(failed))
+				t.Errorf("completed=%d failed=%d, want neither: shutdown is not the job's fault", len(completed), len(failed))
+			}
+			// Handed back at once, not left for the reaper after the lease.
+			if got := store.releasedIDs(); len(got) != 1 {
+				t.Errorf("released %v, want the abandoned job", got)
 			}
 		})
 	})
